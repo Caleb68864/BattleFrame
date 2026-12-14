@@ -1,0 +1,99 @@
+npm notice run battleframe-monorepo@0.1.0 npx
+npm notice run 'vitest' run packages/battleframe-full-thrust/tests
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+
+ RUN  v2.1.9 /home/caleb/Projects/BattleFrame-wt-1214
+
+ ✓ packages/battleframe-full-thrust/tests/phalon.test.ts (27 tests) 319ms
+ ✓ packages/battleframe-full-thrust/tests/savasku.test.ts (25 tests) 158ms
+ ✓ packages/battleframe-full-thrust/tests/fire.test.ts (18 tests) 258ms
+ ✓ packages/battleframe-full-thrust/tests/missile-warheads.test.ts (9 tests) 177ms
+ ✓ packages/battleframe-full-thrust/tests/fire-ship-split.test.ts (5 tests) 181ms
+ ✓ packages/battleframe-full-thrust/tests/fire-fighters.test.ts (18 tests) 251ms
+ ✓ packages/battleframe-full-thrust/tests/round-control.test.ts (45 tests) 790ms
+ ✓ packages/battleframe-full-thrust/tests/rules-profile.test.ts (18 tests) 442ms
+ ✓ packages/battleframe-full-thrust/tests/fcs-allocation.test.ts (16 tests) 182ms
+ ✓ packages/battleframe-full-thrust/tests/vector.test.ts (16 tests) 229ms
+ ✓ packages/battleframe-full-thrust/tests/fire-ship.test.ts (7 tests) 196ms
+ ✓ packages/battleframe-full-thrust/tests/fleet-book.test.ts (22 tests) 178ms
+ ✓ packages/battleframe-full-thrust/tests/optional-wiring.test.ts (18 tests) 367ms
+ ✓ packages/battleframe-full-thrust/tests/carrier.test.ts (16 tests) 172ms
+ ✓ packages/battleframe-full-thrust/tests/done-firing-hud.test.ts (15 tests) 579ms
+ ✓ packages/battleframe-full-thrust/tests/kravak.test.ts (18 tests) 378ms
+ ✓ packages/battleframe-full-thrust/tests/spinal.test.ts (22 tests) 373ms
+ ✓ packages/battleframe-full-thrust/tests/token-hud-actions.test.ts (13 tests) 243ms
+ ✓ packages/battleframe-full-thrust/tests/targeting.test.ts (14 tests) 196ms
+ ✓ packages/battleframe-full-thrust/tests/spinal-template.test.ts (6 tests) 769ms
+ ✓ packages/battleframe-full-thrust/tests/rules-strip-residue.test.ts (15 tests) 236ms
+ ✓ packages/battleframe-full-thrust/tests/pilot.test.ts (19 tests) 340ms
+ ✓ packages/battleframe-full-thrust/tests/fighter-move.test.ts (11 tests) 151ms
+ ✓ packages/battleframe-full-thrust/tests/localized-dialogs.test.ts (7 tests) 190ms
+ ✓ packages/battleframe-full-thrust/tests/done-firing.test.ts (8 tests) 326ms
+ ✓ packages/battleframe-full-thrust/tests/missile.test.ts (9 tests) 114ms
+ ✓ packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts (7 tests) 158ms
+ ✓ packages/battleframe-full-thrust/tests/ship-actions.test.ts (15 tests) 87ms
+ ✓ packages/battleframe-full-thrust/tests/ship-data.test.ts (8 tests) 195ms
+ ✓ packages/battleframe-full-thrust/tests/systems.test.ts (10 tests) 123ms
+ ✓ packages/battleframe-full-thrust/tests/localized-cards.test.ts (7 tests) 120ms
+ ✓ packages/battleframe-full-thrust/tests/salvo.test.ts (6 tests) 123ms
+ ✓ packages/battleframe-full-thrust/tests/recovery-and-variable-hull.test.ts (7 tests) 283ms
+ ✓ packages/battleframe-full-thrust/tests/apply-damage.test.ts (5 tests) 180ms
+ ✓ packages/battleframe-full-thrust/tests/needle.test.ts (6 tests) 154ms
+ ✓ packages/battleframe-full-thrust/tests/spinal-fire-gate.test.ts (9 tests) 299ms
+ ✓ packages/battleframe-full-thrust/tests/penetrating-and-vector.test.ts (7 tests) 190ms
+ ✓ packages/battleframe-full-thrust/tests/needle-salvo-fire-gate.test.ts (8 tests) 232ms
+ ✓ packages/battleframe-full-thrust/tests/how-to-play.test.ts (11 tests) 196ms
+ ✓ packages/battleframe-full-thrust/tests/dogfight.test.ts (5 tests) 157ms
+ ✓ packages/battleframe-full-thrust/tests/main.test.ts (4 tests) 1433ms
+   ✓ entry point wiring (the init hook actually reaches every registration) > registers the data model, the sheet, the hover fields, and the ruleset on init 1322ms
+ ✓ packages/battleframe-full-thrust/tests/hull.test.ts (13 tests) 287ms
+ ✓ packages/battleframe-full-thrust/tests/launcher-arc.test.ts (4 tests) 198ms
+ ✓ packages/battleframe-full-thrust/tests/turn-phase.test.ts (10 tests) 132ms
+ ✓ packages/battleframe-full-thrust/tests/design.test.ts (10 tests) 277ms
+ ✓ packages/battleframe-full-thrust/tests/ship-sheet-systems.test.ts (8 tests) 81ms
+ ✓ packages/battleframe-full-thrust/tests/aft-fire.test.ts (12 tests) 134ms
+ ✓ packages/battleframe-full-thrust/tests/localized-toasts.test.ts (6 tests) 270ms
+ ✓ packages/battleframe-full-thrust/tests/fleet-import.test.ts (7 tests) 76ms
+ ✓ packages/battleframe-full-thrust/tests/fighters.test.ts (12 tests) 132ms
+ ✓ packages/battleframe-full-thrust/tests/fire-session.test.ts (6 tests) 104ms
+ ✓ packages/battleframe-full-thrust/tests/variable-hull.test.ts (8 tests) 127ms
+ ✓ packages/battleframe-full-thrust/tests/ship-sheet-hull.test.ts (6 tests) 33ms
+ ✓ packages/battleframe-full-thrust/tests/lost-group-bay-stays-empty.test.ts (1 test) 98ms
+ ✓ packages/battleframe-full-thrust/tests/scene-tool-order.test.ts (4 tests) 91ms
+ ✓ packages/battleframe-full-thrust/tests/ship-sheet-armour.test.ts (6 tests) 60ms
+ ✓ packages/battleframe-full-thrust/tests/missile-path.test.ts (5 tests) 95ms
+ ✓ packages/battleframe-full-thrust/tests/path.test.ts (4 tests) 148ms
+ ✓ packages/battleframe-full-thrust/tests/orders.test.ts (12 tests) 107ms
+ ✓ packages/battleframe-full-thrust/tests/status.test.ts (5 tests) 74ms
+ ✓ packages/battleframe-full-thrust/tests/ship-state.test.ts (5 tests) 142ms
+ ✓ packages/battleframe-full-thrust/tests/hardening.test.ts (8 tests) 74ms
+ ✓ packages/battleframe-full-thrust/tests/missile-phase.test.ts (6 tests) 163ms
+ ✓ packages/battleframe-full-thrust/tests/ship-sheet-weapons.test.ts (4 tests) 120ms
+ ✓ packages/battleframe-full-thrust/tests/damage-control.test.ts (8 tests) 144ms
+ ✓ packages/battleframe-full-thrust/tests/beam.test.ts (9 tests) 114ms
+ ✓ packages/battleframe-full-thrust/tests/arcs.test.ts (7 tests) 125ms
+ ✓ packages/battleframe-full-thrust/tests/arc-overlay.test.ts (5 tests) 62ms
+ ✓ packages/battleframe-full-thrust/tests/fire-phase-status.test.ts (5 tests) 19ms
+ ✓ packages/battleframe-full-thrust/tests/ship-damage.test.ts (4 tests) 90ms
+ ✓ packages/battleframe-full-thrust/tests/ownership.test.ts (7 tests) 57ms
+ ✓ packages/battleframe-full-thrust/tests/token-defaults.test.ts (3 tests) 63ms
+ ✓ packages/battleframe-full-thrust/tests/fighter-data.test.ts (3 tests) 41ms
+ ✓ packages/battleframe-full-thrust/tests/preview.test.ts (3 tests) 49ms
+ ✓ packages/battleframe-full-thrust/tests/weapon-edit.test.ts (5 tests) 64ms
+ ✓ packages/battleframe-full-thrust/tests/fighter-types.test.ts (6 tests) 17ms
+ ✓ packages/battleframe-full-thrust/tests/weapons.test.ts (7 tests) 58ms
+ ✓ packages/battleframe-full-thrust/tests/fire-fighters-pds.test.ts (3 tests) 13ms
+ ✓ packages/battleframe-full-thrust/tests/weapon-icons.test.ts (4 tests) 37ms
+ ✓ packages/battleframe-full-thrust/tests/threshold.test.ts (7 tests) 37ms
+ ✓ packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts (3 tests) 23ms
+ ✓ packages/battleframe-full-thrust/tests/rules-in-comments.test.ts (1 test) 51ms
+ ✓ packages/battleframe-full-thrust/tests/starfield-scenes.test.ts (3 tests) 24ms
+ ✓ packages/battleframe-full-thrust/tests/ordnance.test.ts (5 tests) 38ms
+ ✓ packages/battleframe-full-thrust/tests/ownership-warning-escape.test.ts (1 test) 33ms
+ ✓ packages/battleframe-full-thrust/tests/missile-intercept.test.ts (2 tests) 15ms
+
+ Test Files  86 passed (86)
+      Tests  795 passed (795)
+   Start at  12:06:18
+   Duration  49.97s (transform 18.49s, setup 0ms, collect 76.05s, tests 15.92s, environment 81ms, prepare 83.83s)
+

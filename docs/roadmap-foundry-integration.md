@@ -331,13 +331,16 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - InCountry: activating with an invalid target spends the activation silently; `resolveActivation` does not check its target;
   `armorRating` shows a dash for a modifier of 0.
 
-## Resume point (updated 2026-12-14, before the Luna queue starts)
+## Resume point (updated 2026-12-14 12:15; supersedes the earlier note)
 
 - Done: PR #12 (test CI and lockfile fix), merged.
-- Branch `hunt/bug-hunt-1214`, worktree `/home/caleb/Projects/BattleFrame-wt-1214` (remove it when its PR merges). Holds the
-  findings above and the Luna spec queue in `project/specs/` (specs 01-09 = items Q1-Q5 and Q6-Q10; 07 covers Q7 and Q8, 09 is Q10).
-- Queue state: 01-09 NOT STARTED (about to run). Audit: not run.
-- Resume: from that worktree run `npm ci`, then
-  `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo . --jobs 5` (add `--retry-failed` if some failed), then
-  `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo . --audit 5`, then `npx tsc --noEmit && npx vitest run`.
-  Merge only when CI is green and the audit is clean. Do not merge `project/specs/reports` noise; the specs may stay committed.
+- Branch `hunt/bug-hunt-1214`, worktree `/home/caleb/Projects/BattleFrame-wt-1214` (kept: it holds the specs; remove after the PR merges).
+  WIP commit `6013bdc`: "Luna specs 01-05, unaudited, queue stopped mid-run". A draft PR is open from this branch.
+- Queue (specs in `project/specs/`): 01 to 05 (Full Thrust Q1 to Q5) were mid-run when the owner paused Codex. The runner
+  marked none done, but each left edits and a test file (reports exist for 02 to 05; none for 01). 06 to 09 (Q6 engine restore,
+  Q7 and Q8 GREATHELM, Q9 InCountry, Q10 Dirtside) NOT STARTED. Audit: NOT RUN for any.
+- Tests on the worktree with the WIP applied: `tsc --noEmit` clean, 218 files, 1860 passed. That shows nothing broke; it does
+  not show each fix is complete.
+- Resume needs Codex: owner paused it on 2026-12-14. Do not merge the WIP unaudited. When allowed, from the worktree:
+  `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo . --jobs 5 --retry-failed`, then `--audit 5`, then
+  `npx tsc --noEmit && npx vitest run`; mark the PR ready and merge only if CI is green and the audit is clean.
