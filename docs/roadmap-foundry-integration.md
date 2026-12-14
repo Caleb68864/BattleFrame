@@ -275,3 +275,12 @@ P0 → P1 (depends on P0's Combatants/tracker) → P2 (independent; can interlea
 P3 (independent, S) → P4 (hygiene, anytime). P0+P1 together are the substantive
 "integrate with Foundry" arc — they move the game's live state onto documents and onto
 the canvas. P2 makes it legible to players. P3/P4 are correctness and hygiene.
+
+## Hardening, 2026-12-14
+
+- ✅ **No test CI, and `npm ci` failed.** `package-lock.json` was missing the `battleframe-dirtside-ii` and
+  `battleframe-stargrunt-ii` workspaces, so a clean install was impossible. Lockfile regenerated, and
+  `.github/workflows/test.yml` now runs `npm ci`, `npm run typecheck` and `npm test` on every PR and push
+  to `main` (local run: typecheck clean, 213 files, 1847 tests passed).
+- Still open, needs a live Foundry v14 world: everything marked "unverified live" above. Not doable here.
+- Still open, needs the owner's rules text: the Full Thrust gaps in `roadmap-full-thrust.md`.
