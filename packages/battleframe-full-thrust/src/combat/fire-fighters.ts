@@ -30,7 +30,7 @@ import {
   pilotRequiresMoraleCheck
 } from "./pilot";
 import { arcForBearing } from "./arcs";
-import { remainingScreens } from "../ship/systems";
+import { remainingPds, remainingScreens } from "../ship/systems";
 import { applyDamageAndThreshold } from "./apply-damage";
 import type { ShipActorLike } from "../data/ship-state";
 import { requireRules } from "../rules-profile";
@@ -117,7 +117,7 @@ export async function fireFighterGroupAtTarget(
 
   // Point defence fires FIRST -- the target's PDS/anti-fighter systems shoot down
   // fighters before they strike (FT2). Casualties are permanent; persist them.
-  const pds = (target.system?.pds as number | undefined) ?? 0;
+  const pds = remainingPds(target.system ?? {});
   let pdsKills = 0;
   if (pds > 0) {
     const pdsFaces = await context.dice.rollPool(pds, requireRules().dieSize);

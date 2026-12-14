@@ -1,0 +1,12 @@
+[12:01:49] queue start: model gpt-6-luna, effort medium, up to 5 parallel agents
+[12:01:49] 01-ft-missile-intercept: starting
+[12:01:49] 02-ft-fighter-pds: starting
+[12:01:49] 03-ft-launcher-arc: starting
+[12:01:49] 04-ft-hull-grade-nan: starting
+[12:01:49] 05-ft-escape-name: starting
+[12:07:12] queue start: model gpt-6-luna, effort medium, up to 5 parallel agents
+[12:07:12] 01-ft-missile-intercept: starting
+[12:07:12] 02-ft-fighter-pds: starting
+[12:07:12] 03-ft-launcher-arc: starting
+[12:07:12] 04-ft-hull-grade-nan: starting
+[12:07:12] 05-ft-escape-name: starting

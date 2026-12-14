@@ -1,0 +1,343 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/BattleFrame-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c293-78d2-9241-c47bd6272139
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the BattleFrame repo (a TypeScript Foundry VTT
+monorepo, npm workspaces, vitest) at the current working directory. You run unattended: nobody answers
+questions. When ambiguous, choose the smaller, safer reading, record the choice in your report, continue.
+
+## Hard limits
+- Other agents work in this same directory on other specs that own other files. Edit only the paths under
+  "Allowed files", plus your own report `project/specs/reports/NN.md`. Never touch any other file.
+- Do NOT invent game-rules text, numbers or tables. Fix the defect only; change no behaviour beyond what the spec says.
+- No network, no package installs, no git commands that write.
+- Never weaken, skip or delete an existing test. If an existing test pins the buggy behaviour, update that
+  one assertion to the correct behaviour and say so in the report.
+- Every fix needs a new test that FAILS on the old code. Prove it: write the test first, run it, confirm it
+  fails for the stated reason, then fix.
+- No live Foundry exists. Mocked tests are mocked evidence; say so in the report.
+
+## Running tests
+Focused: `npx vitest run <paths>`. Typecheck: `npx tsc --noEmit` (must stay clean). Before finishing run
+`npx vitest run` once (full) and make sure only your changes affect results.
+
+## Report
+Write `project/specs/reports/NN.md` with sections `## Result` (first word: done / partial / failed),
+`## Changes`, `## Decisions`, `## Not verified`.
+
+---
+
+
+---
+
+# Spec 05 - Escape actor names in the ownership warning dialog
+Depends: none
+Verify: packages/battleframe-full-thrust/tests
+
+## Goal
+`src/ui/ownership-warning.ts` (~line 68) builds dialog content as a template string with `actorName` unescaped;
+names come from imported JSON. Escape the name (and any other interpolated untrusted text) with an HTML-escape helper.
+Reuse the escape helper already used by `src/ui/round-control.ts` (`escapeHtml`) if it is exported or can be moved to a
+shared small module you own; otherwise add a local one. If you must export it from round-control.ts do NOT; add a new
+file `src/ui/escape-html.ts` and import it only in ownership-warning.ts.
+
+## Tests (new `tests/ownership-warning-escape.test.ts`)
+Actor name `<img src=x onerror=alert(1)>` yields dialog content containing `&lt;img` and no raw `<img`. Fails on old code.
+Mock `DialogV2` as the neighbouring tests do.
+
+## Allowed files
+- packages/battleframe-full-thrust/src/ui/ownership-warning.ts
+- packages/battleframe-full-thrust/src/ui/escape-html.ts (new)
+- packages/battleframe-full-thrust/tests/ownership-warning-escape.test.ts (new)
+- project/specs/reports/05.md
+
+codex
+I’ll inspect the ownership warning and nearby mocked dialog tests, add the regression test first and confirm it fails, then implement the escaping change and run the required checks.
+exec
+/usr/bin/zsh -lc "sed -n '1,220p' packages/battleframe-full-thrust/src/ui/ownership-warning.ts && rg -n \"DialogV2|ownership-warning|round-control\" packages/battleframe-full-thrust/tests packages/battleframe-full-thrust/src/ui" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 312ms:
+/**
+ * A guard for the secret-plotting invariant: plotting stays hidden only while
+ * each player can observe just their OWN ships. If a ship's ownership is changed
+ * so that a second (non-GM) player can observe it, that player can read its
+ * secretly-plotted order flag -- so we warn whoever made the change.
+ *
+ * The detection is pure and tested; the hook + warning dialog are thin Foundry
+ * glue (UNVERIFIED against a live world).
+ */
+
+import { MODULE_ID, SHIP_ACTOR_TYPE } from "../constants";
+import { tr } from "../localize";
+import { escapeHtml } from "./escape-html";
+
+/** Prefix of every dialog string's `lang/en.json` key. */
+const DIALOG = `${MODULE_ID}.dialog`;
+
+/** Foundry ownership level at/above which a user reads the full document (flags). */
+const OBSERVER = 2;
+
+export interface OwnershipMap {
+  default?: number;
+  [userId: string]: number | undefined;
+}
+
+export interface UserLike {
+  id: string;
+  isGM: boolean;
+}
+
+/** Effective ownership level for a user: their explicit level, else the default. */
+function levelFor(ownership: OwnershipMap, userId: string): number {
+  return ownership[userId] ?? ownership.default ?? 0;
+}
+
+/**
+ * True when two or more NON-GM players can observe (>= OBSERVER) the ship -- the
+ * point at which an opponent, not just the owner, could read the plotted order.
+ */
+export function plotSecrecyAtRisk(ownership: OwnershipMap, users: readonly UserLike[]): boolean {
+  let observers = 0;
+  for (const user of users) {
+    if (user.isGM) {
+      continue;
+    }
+    if (levelFor(ownership, user.id) >= OBSERVER) {
+      observers += 1;
+      if (observers >= 2) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface GlobalScope {
+  Hooks?: { on?: (event: string, cb: (...args: any[]) => void) => void };
+  game?: { users?: Iterable<UserLike> | UserLike[] };
+  foundry?: { applications?: { api?: { DialogV2?: { prompt: (opts: unknown) => Promise<unknown> } } } };
+  ui?: { notifications?: { warn?: (t: string) => void } };
+}
+
+function g(): GlobalScope {
+  return globalThis as unknown as GlobalScope;
+}
+
+function allUsers(): UserLike[] {
+  const users = g().game?.users;
+  if (!users) {
+    return [];
+  }
+  return Array.from(users as Iterable<UserLike>).map((u) => ({ id: u.id, isGM: u.isGM }));
+}
+
+/** Shows the secrecy warning as a dialog, falling back to a notification. */
+function warnSecrecy(actorName: string): void {
+  const safeActorName = escapeHtml(actorName);
+  const message = tr(
+    `${DIALOG}.secrecyMessage`,
+    `${safeActorName}: two or more players can now see this ship. Full Thrust plotting is ` +
+      `hidden only while each player owns just their own ships -- an opponent who can observe ` +
+      `this ship can read its secretly-plotted movement order. Give the opponent no permission ` +
+      `on ships they do not command.`,
+    { name: safeActorName }
+  );
+
+  const dialog = g().foundry?.applications?.api?.DialogV2;
+  if (dialog?.prompt) {
+    void dialog.prompt({
+      window: { title: tr(`${DIALOG}.secrecyTitle`, "Full Thrust: plotting secrecy warning") },
+      content: `<p>${message}</p>`,
+      ok: { label: tr(`${DIALOG}.secrecyOk`, "Understood") }
+    });
+    return;
+  }
+  g().ui?.notifications?.warn?.(`${MODULE_ID} | ${message}`);
+}
+
+/**
+ * Registers the ownership-change guard: when a ship Actor's ownership changes to
+ * a state where 2+ players can observe it, warn the user who made the change.
+ */
+export function registerOwnershipWarning(): void {
+  const hooks = g().Hooks;
+  if (!hooks?.on) {
+    return;
+  }
+  hooks.on("updateActor", (actor: any, changes: any) => {
+    if (typeof actor?.type !== "string" || !actor.type.endsWith(SHIP_ACTOR_TYPE)) {
+      return;
+    }
+    if (!changes?.ownership) {
+      return;
+    }
+    const ownership = (actor.ownership ?? changes.ownership) as OwnershipMap;
+    if (plotSecrecyAtRisk(ownership, allUsers())) {
+      warnSecrecy(actor.name ?? "This ship");
+    }
+  });
+}
+packages/battleframe-full-thrust/src/ui/round-control.ts:506:  foundry?: { applications?: { api?: { DialogV2?: { prompt: (opts: unknown) => Promise<unknown> } } } };
+packages/battleframe-full-thrust/src/ui/round-control.ts:835:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/src/ui/round-control.ts:1023:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/src/ui/round-control.ts:1447:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/src/ui/round-control.ts:1562:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/src/ui/round-control.ts:1907: * Confirms a premature Ready via a DialogV2, listing each still-pending ship with
+packages/battleframe-full-thrust/src/ui/round-control.ts:1912:  const dialog = g().foundry?.applications?.api?.DialogV2 as any;
+packages/battleframe-full-thrust/src/ui/round-control.ts:2065:  const confirm = g().foundry?.applications?.api?.DialogV2 as any;
+packages/battleframe-full-thrust/src/ui/round-control.ts:2155:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/tests/round-control.test.ts:16:} from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/round-control.test.ts:18:import { buildSplitFireReportHtml, buildMissileReportHtml, buildSpinalReportHtml, movementWaypoints } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/round-control.test.ts:94:import { resolveMovementPath, pixelsPerMu } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/done-firing-hud.test.ts:2:import { doneFiringAction, mayShowDoneFiring } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/done-firing.test.ts:2:import { addSceneControl, doneFiringAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/localized-cards.test.ts:7:import { buildSpinalReportHtml } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/localized-cards.test.ts:111:    const { postReportCard } = await import("../src/ui/round-control");
+packages/battleframe-full-thrust/tests/localized-cards.test.ts:119:    const src = readFileSync(resolve(__dirname, "../src/ui/round-control.ts"), "utf8");
+packages/battleframe-full-thrust/tests/localized-dialogs.test.ts:5:import { registerOwnershipWarning } from "../src/ui/ownership-warning";
+packages/battleframe-full-thrust/tests/localized-dialogs.test.ts:6:import { newBattleAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/localized-dialogs.test.ts:14:const FILES = ["../src/ui/round-control.ts", "../src/ui/ownership-warning.ts"].map((path) => ({
+packages/battleframe-full-thrust/tests/localized-dialogs.test.ts:75:    vi.stubGlobal("foundry", { applications: { api: { DialogV2: { prompt } } } });
+packages/battleframe-full-thrust/tests/localized-dialogs.test.ts:98:    vi.stubGlobal("foundry", { applications: { api: { DialogV2: { confirm } } } });
+packages/battleframe-full-thrust/tests/ownership-warning-escape.test.ts:2:import { registerOwnershipWarning } from "../src/ui/ownership-warning";
+packages/battleframe-full-thrust/tests/ownership-warning-escape.test.ts:22:    vi.stubGlobal("foundry", { applications: { api: { DialogV2: { prompt } } } });
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:2:import { buildMissileReportHtml, missileSurvives } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/penetrating-and-vector.test.ts:4:import { vectorMoveAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/penetrating-and-vector.test.ts:84:      applications: { api: { DialogV2: { prompt: async () => orderText } } },
+packages/battleframe-full-thrust/tests/optional-wiring.test.ts:7:import { buildFighterReportHtml, buildEnduranceReportHtml, conditionalAftFire } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/ownership.test.ts:2:import { plotSecrecyAtRisk, registerOwnershipWarning } from "../src/ui/ownership-warning";
+packages/battleframe-full-thrust/tests/recovery-and-variable-hull.test.ts:5:import { recoverFightersAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/spinal-template.test.ts:5:import { buildSpinalReportHtml, fireNovaCannonAction, fireWaveGunAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/needle-salvo-fire-gate.test.ts:2:import { needleAction, salvoAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/src/ui/token-hud-actions.ts:14: * The buttons run the SAME actions the scene tools run (from `round-control.ts`),
+packages/battleframe-full-thrust/src/ui/token-hud-actions.ts:40:} from "./round-control";
+packages/battleframe-full-thrust/src/ui/ownership-warning.ts:59:  foundry?: { applications?: { api?: { DialogV2?: { prompt: (opts: unknown) => Promise<unknown> } } } };
+packages/battleframe-full-thrust/src/ui/ownership-warning.ts:87:  const dialog = g().foundry?.applications?.api?.DialogV2;
+packages/battleframe-full-thrust/tests/lost-group-bay-stays-empty.test.ts:3:import { launchFightersAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/localized-toasts.test.ts:5:import { executeManeuversAction, needleAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/localized-toasts.test.ts:11:const SOURCE = readFileSync(resolve(__dirname, "../src/ui/round-control.ts"), "utf8");
+packages/battleframe-full-thrust/tests/spinal-fire-gate.test.ts:2:import { fireNovaCannonAction, fireWaveGunAction } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/scene-tool-order.test.ts:2:import { addSceneControl } from "../src/ui/round-control";
+
+exec
+/usr/bin/zsh -lc "cat packages/battleframe-full-thrust/tests/ownership-warning-escape.test.ts; cat packages/battleframe-full-thrust/src/ui/escape-html.ts; sed -n '1,130p' packages/battleframe-full-thrust/tests/ownership.test.ts; ls project/specs/reports" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 243ms:
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerOwnershipWarning } from "../src/ui/ownership-warning";
+import { withRules } from "./helpers/world";
+
+describe("ownership warning HTML escaping", () => {
+  let restore: () => void;
+
+  beforeEach(() => {
+    restore = withRules();
+  });
+
+  afterEach(() => {
+    restore();
+    vi.unstubAllGlobals();
+  });
+
+  it("escapes an imported actor name before putting it in dialog content", () => {
+    const on = vi.fn();
+    const prompt = vi.fn(async () => undefined);
+    vi.stubGlobal("Hooks", { on });
+    vi.stubGlobal("game", { users: [{ id: "a", isGM: false }, { id: "b", isGM: false }] });
+    vi.stubGlobal("foundry", { applications: { api: { DialogV2: { prompt } } } });
+
+    registerOwnershipWarning();
+    const hook = on.mock.calls[0][1];
+    hook(
+      { type: "battleframe-full-thrust.ship", name: "<img src=x onerror=alert(1)>", ownership: { default: 2 } },
+      { ownership: { default: 2 } }
+    );
+
+    const opts = (prompt.mock.calls[0] as unknown[])[0] as { content: string };
+    expect(opts.content).toContain("&lt;img");
+    expect(opts.content).not.toContain("<img");
+  });
+});
+/** Escapes text before it is interpolated into an HTML string. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { plotSecrecyAtRisk, registerOwnershipWarning } from "../src/ui/ownership-warning";
+import { withRules } from "./helpers/world";
+
+// This module ships no rules numbers; a world supplies them. See helpers/world.ts.
+let restoreFtWorld: () => void;
+beforeEach(() => {
+  restoreFtWorld = withRules();
+});
+afterEach(() => {
+  restoreFtWorld();
+});
+
+
+afterEach(() => vi.unstubAllGlobals());
+
+const users = [
+  { id: "gm", isGM: true },
+  { id: "alice", isGM: false },
+  { id: "bob", isGM: false }
+];
+
+describe("plotSecrecyAtRisk (2+ non-GM players can read the plotted order)", () => {
+  it("is safe when only one player observes their own ship", () => {
+    expect(plotSecrecyAtRisk({ alice: 3, default: 0 }, users)).toBe(false);
+  });
+
+  it("is at risk when a second player can observe the ship", () => {
+    // Alice owns, Bob observes -> Bob (the opponent) could read the plotted flag.
+    expect(plotSecrecyAtRisk({ alice: 3, bob: 2, default: 0 }, users)).toBe(true);
+  });
+
+  it("is at risk when the default grants everyone observer+", () => {
+    expect(plotSecrecyAtRisk({ default: 2 }, users)).toBe(true);
+  });
+
+  it("ignores the GM (the GM always sees everything)", () => {
+    expect(plotSecrecyAtRisk({ alice: 3, gm: 3, default: 0 }, users)).toBe(false);
+  });
+
+  it("treats LIMITED (1) as not able to read the flag", () => {
+    expect(plotSecrecyAtRisk({ alice: 3, bob: 1, default: 0 }, users)).toBe(false);
+  });
+});
+
+describe("registerOwnershipWarning", () => {
+  it("registers an updateActor hook", () => {
+    const on = vi.fn();
+    vi.stubGlobal("Hooks", { on });
+    registerOwnershipWarning();
+    expect(on).toHaveBeenCalledWith("updateActor", expect.any(Function));
+  });
+
+  it("does nothing when Hooks is absent", () => {
+    vi.stubGlobal("Hooks", undefined);
+    expect(() => registerOwnershipWarning()).not.toThrow();
+  });
+});
+02.md
+03.md
+04.md
+05.md
+
+turn interrupted
+tokens used
+3,866

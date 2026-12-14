@@ -254,7 +254,7 @@ describe("buildMissileReportHtml", () => {
   });
 
   it("notes a point-defence interception", () => {
-    const html = buildMissileReportHtml({ ...base, intercepted: true }, "T");
+    const html = buildMissileReportHtml({ ...base, attacked: false, intercepted: true }, "T");
     expect(html.toLowerCase()).toContain("point defence");
   });
 

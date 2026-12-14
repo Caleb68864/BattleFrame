@@ -140,9 +140,15 @@ export function parseFleet(input: unknown): FleetParseResult {
 
   const ships: ShipCreateData[] = [];
   for (const raw of rawShips) {
-    const ship = parseShip(raw, errors);
-    if (ship) {
-      ships.push(ship);
+    try {
+      const ship = parseShip(raw, errors);
+      if (ship) {
+        ships.push(ship);
+      }
+    } catch (error) {
+      const name = raw && typeof raw.name === "string" && raw.name.trim() ? raw.name : "Ship";
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${name}: ${message}`);
     }
   }
 
