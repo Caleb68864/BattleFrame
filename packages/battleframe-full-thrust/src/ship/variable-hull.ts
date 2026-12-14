@@ -30,7 +30,11 @@ export { HULL_GRADES, type HullGrade };
  * assumption). Under this system that box count is also the MASS spent on the hull.
  */
 export function hullBoxesForGrade(totalMass: number, grade: HullGrade): number {
-  return Math.round((totalMass * requireRules().variableHullGradePercent[grade]) / 100);
+  const percentage = requireRules().variableHullGradePercent[grade];
+  if (!Number.isFinite(percentage)) {
+    throw new Error(`Variable hull percentage is missing or invalid for grade "${grade}"`);
+  }
+  return Math.round((totalMass * percentage) / 100);
 }
 
 /**

@@ -337,14 +337,14 @@ export function buildSplitFireReportHtml(report: FireShipSplitReport, attackerNa
 export function buildMissileReportHtml(report: MissileAttackReport, targetName: string): string {
   const target = escapeHtml(targetName);
   const head = tr(`${REPORT}.missileHeading`, `Missile &rarr; ${target}`, { target });
-  if (!report.attacked) {
-    const reason = escapeHtml(report.reason ?? "no target");
-    return wrapReport(head, [`<p>${tr(`${REPORT}.noStrike`, `No strike (${reason}).`, { reason })}</p>`]);
-  }
   if (report.intercepted) {
     return wrapReport(head, [
       `<p>${tr(`${REPORT}.missileIntercepted`, `Point defence destroyed the missile before it struck.`)}</p>`
     ]);
+  }
+  if (!report.attacked) {
+    const reason = escapeHtml(report.reason ?? "no target");
+    return wrapReport(head, [`<p>${tr(`${REPORT}.noStrike`, `No strike (${reason}).`, { reason })}</p>`]);
   }
   const warhead = escapeHtml(report.warhead);
   const lines = [
@@ -371,6 +371,14 @@ export function buildMissileReportHtml(report: MissileAttackReport, targetName: 
     );
   }
   return wrapReport(head, lines);
+}
+
+/** Whether a missile remains in flight after an attack attempt (or no target). */
+export function missileSurvives(
+  report: Pick<MissileAttackReport, "attacked" | "intercepted"> | undefined,
+  expired: boolean
+): boolean {
+  return !expired && (!report || (!report.attacked && !report.intercepted));
 }
 
 /** A resolved spinal-weapon shot for the chat card. */
@@ -1096,21 +1104,21 @@ async function advanceMissilesCore(): Promise<void> {
       }
     }
 
-    let struck = false;
+    let report: MissileAttackReport | undefined;
     if (best) {
       const target = toFiringShip(best.token);
       if (target) {
-        const report = await resolveMissileAttack({ missile: { token: mToken }, target, warhead: moved.warhead, systemType: moved.systemType as any, context });
-        struck = report.attacked;
+        report = await resolveMissileAttack({ missile: { token: mToken }, target, warhead: moved.warhead, systemType: moved.systemType as any, context });
         await postReportCard({
           content: buildMissileReportHtml(report, best.token?.name ?? "Target")
         });
       }
     }
 
-    if (!struck && !missileExpired(moved)) {
+    const expired = missileExpired(moved);
+    if (missileSurvives(report, expired)) {
       survivors.push(moved);
-    } else if (!struck && missileExpired(moved)) {
+    } else if (!report?.attacked && !report?.intercepted && expired) {
       notify("info", "missileBurnedOut", `a missile burned out`);
     }
   }

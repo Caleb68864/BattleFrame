@@ -41,8 +41,8 @@ export async function fireNeedleAtSystem(params: NeedleParams): Promise<NeedleRe
   const idle = { fired: false, hit: false, systemType };
 
   // A working needle mount that can bear on the target.
-  const needle = (attacker.system?.weapons ?? []).find((w) => w.kind === "needle" && !w.destroyed);
-  if (!needle) {
+  const needles = (attacker.system?.weapons ?? []).filter((w) => w.kind === "needle" && !w.destroyed);
+  if (needles.length === 0) {
     return { ...idle, reason: "no-needle" };
   }
 
@@ -52,7 +52,8 @@ export async function fireNeedleAtSystem(params: NeedleParams): Promise<NeedleRe
   }
 
   const bearing = context.facing.bearingOf(attacker.token, target.token);
-  if (!weaponBearsOn(needle.arcs ?? [], bearing)) {
+  const needle = needles.find((weapon) => weaponBearsOn(weapon.arcs ?? [], bearing));
+  if (!needle) {
     return { ...idle, reason: "out-of-arc" };
   }
 
