@@ -1,0 +1,1 @@
+{"test_command": ["npx","vitest","run"], "test_env": {}, "integration_paths": "files under packages/ and their tests"}

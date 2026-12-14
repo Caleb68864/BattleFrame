@@ -330,3 +330,14 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Simple Skirmish: Run Round has no battle-over guard and wiped sides roll initiative (InCountry has the guard).
 - InCountry: activating with an invalid target spends the activation silently; `resolveActivation` does not check its target;
   `armorRating` shows a dash for a modifier of 0.
+
+## Resume point (updated 2026-12-14, before the Luna queue starts)
+
+- Done: PR #12 (test CI and lockfile fix), merged.
+- Branch `hunt/bug-hunt-1214`, worktree `/home/caleb/Projects/BattleFrame-wt-1214` (remove it when its PR merges). Holds the
+  findings above and the Luna spec queue in `project/specs/` (specs 01-09 = items Q1-Q5 and Q6-Q10; 07 covers Q7 and Q8, 09 is Q10).
+- Queue state: 01-09 NOT STARTED (about to run). Audit: not run.
+- Resume: from that worktree run `npm ci`, then
+  `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo . --jobs 5` (add `--retry-failed` if some failed), then
+  `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo . --audit 5`, then `npx tsc --noEmit && npx vitest run`.
+  Merge only when CI is green and the audit is clean. Do not merge `project/specs/reports` noise; the specs may stay committed.
