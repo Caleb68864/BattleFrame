@@ -323,7 +323,7 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Dirtside II: command loss reads the post-update damage in `updateActor`, so it likely never fires live (needs `preUpdateActor`);
   fire, chit pot and status sync have no non-test caller (unfinished UI); a no-draw chit result reports "damaged" against
   armour 0 (a rules question).
-- Stargrunt II: activation budget and pass are unreachable from the UI; fire at a fully wiped target still reports a result;
+- Stargrunt II: activation budget and pass are unreachable from the UI; fire at a fully wiped target still reported a result (FIXED 2026-12-21: `resolveFireAction` returns `no-target`);
   `activeRoundCombat` ignores the round flag; tie-break does not reroll equal rolls (rules question).
 - GREATHELM: the session wedges if the courage phase throws on the last die; resumed rounds lose earlier spend order;
   a clash that fails after damage can double-apply on retry; `isProfileComplete` requires a bonus above 0.

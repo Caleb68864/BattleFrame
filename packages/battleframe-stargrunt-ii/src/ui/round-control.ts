@@ -176,7 +176,7 @@ export interface FireActionParams {
   notify?: (message: string, level?: "info" | "warn") => void;
 }
 
-export type FireActionReason = "no-lof" | "no-weapon" | "no-figures" | "out-of-range";
+export type FireActionReason = "no-lof" | "no-weapon" | "no-figures" | "out-of-range" | "no-target";
 
 export interface FireActionResult {
   outcome?: DispersedFireOutcome;
@@ -203,6 +203,12 @@ export async function resolveFireAction(params: FireActionParams): Promise<FireA
   if (!params.losClear) {
     notify(localize("controls.fire.noLof"), "warn");
     return { reason: "no-lof" };
+  }
+
+  // A fully wiped unit is not a target: do not roll and post a result against nothing.
+  if (isUnitWiped(target.system)) {
+    notify(localize("controls.fire.noTarget"), "warn");
+    return { reason: "no-target" };
   }
 
   const weapon = attacker.system.weapons?.[params.weaponIndex ?? 0];
