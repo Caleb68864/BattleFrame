@@ -310,7 +310,7 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 **Open, not queued (need a decision, a live check, or are larger):**
 - Engine: a failed advance is swallowed by `performAdvance` after flags were cleared, so the table sticks with no message
   (`rounds/ready-advance.ts`); the ready flag can land on another scene than the player reads (`readyDoc()` per client);
-  `convertOrphanToGeneric` counts an actor converted when it has no `update`; `findOrphanedActors` may skip the very actors
+  `convertOrphanToGeneric` counted an actor converted when it has no `update` (FIXED 2026-12-21: returns a boolean, only real updates count); `findOrphanedActors` may skip the very actors
   it targets if a disabled module's actor has no `type` (needs a live check, read `_source.type`); a random main-side draw
   may differ between display and click; undefined disposition is not treated as Neutral (copied `sideFromDisposition`);
   settings getters throw if read before registration.
