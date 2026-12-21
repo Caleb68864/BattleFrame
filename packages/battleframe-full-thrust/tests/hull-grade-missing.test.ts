@@ -36,5 +36,6 @@ describe("missing variable hull grade percentages", () => {
     const result = parseFleet({ ships: [{ name: "Explicit", mass: 60, hullGrade: "super", hull: { boxes: 20, rows: 4 } }] });
     expect(result.ships).toHaveLength(1);
     expect(result.ships[0].system.hull.boxes).toBe(20);
+    expect(result.ships[0].system.hull.rows).toBe(SCENARIO_RULES.variableHullRows);
   });
 });

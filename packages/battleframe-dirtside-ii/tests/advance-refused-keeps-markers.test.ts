@@ -54,3 +54,13 @@ describe("advanceTurnCore", () => {
     expect(update).toHaveBeenCalledWith({ "system.activated": false, "system.underFire": false });
   });
 });
+
+describe("advanceTurnCore with a stale saved round", () => {
+  it("does not throw when the saved first side has no units left", async () => {
+    setup(["u1"]);
+    const g = (globalThis as any).game;
+    const stale = { ...beginRoundState([{ id: "x", playerId: "gone" }]).state };
+    g.combat.getFlag = (_s: string, key: string) => (key === "round" ? stale : undefined);
+    await expect(advanceTurnCore()).resolves.toBeDefined();
+  });
+});

@@ -125,6 +125,22 @@ describe("prepareDerivedData", () => {
   });
 });
 
+describe("prepareDerivedData with an unmapped hull grade", () => {
+  it("still prepares the sheet (no points value) instead of throwing", () => {
+    stubFoundryFields();
+    const ShipData = createShipDataClass() as unknown as new () => any;
+    const instance = new ShipData();
+    Object.assign(instance, {
+      mass: 10, thrust: 4, ftl: false, screens: 0, pds: 0, fcs: 1,
+      hullGrade: "unmapped",
+      hull: { boxes: 5, damage: 0 },
+      weapons: []
+    });
+    expect(() => instance.prepareDerivedData()).not.toThrow();
+    expect(instance.pointsValue).toBe(0);
+  });
+});
+
 describe("registerShipDataModel", () => {
   it("registers the ship data model under the namespaced key", () => {
     stubFoundryFields();

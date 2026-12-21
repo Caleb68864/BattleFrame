@@ -20,6 +20,15 @@ describe("restoreActivationOrder when the saved first side has no units left", (
     expect(restored.serialize().firstSideId).toBe("B");
   });
 
+  it("restarts the turn pointers from the new first side after a fallback (3 sides)", () => {
+    const three = [unit("a1", "A"), unit("b1", "B"), unit("c1", "C")];
+    const order = createActivationOrder({ units: three, firstSideId: "A" });
+    order.activate("a1");
+    const state = order.serialize(); // B is next
+    const restored = restoreActivationOrder({ units: [unit("b1", "B"), unit("c1", "C")], state });
+    expect(restored.activeSideId()).toBe("B");
+  });
+
   it("still throws when creating an order with an unknown first side", () => {
     expect(() => createActivationOrder({ units: both, firstSideId: "Z" })).toThrow(IllegalActivationError);
   });

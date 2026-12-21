@@ -88,7 +88,8 @@ function parseShip(raw: any, errors: string[]): ShipCreateData | null {
     if (!explicitHull) {
       throw error;
     }
-    derivedHull = { ...hullTrackForGrade(mass, ""), damage: 0 };
+    // Keep the graded ship's row count (the variable-hull system) for a missing `rows`.
+    derivedHull = { ...hullTrackForGrade(mass, ""), rows: requireRules().variableHullRows, damage: 0 };
   }
   const hull = raw.hull && typeof raw.hull === "object"
     ? {

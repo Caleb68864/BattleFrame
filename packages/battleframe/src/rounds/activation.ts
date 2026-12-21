@@ -276,11 +276,13 @@ export function restoreActivationOrder(
   // Creating an order with an unknown first side is a caller bug and throws, but
   // a restore must not brick the round: fall back to the first remaining side.
   const remaining = rest.units.map((unit) => unit.sideId);
-  const firstSideId =
-    remaining.length === 0 || remaining.includes(state.firstSideId) ? state.firstSideId : remaining[0];
+  const fellBack = remaining.length > 0 && !remaining.includes(state.firstSideId);
+  const firstSideId = fellBack ? remaining[0] : state.firstSideId;
   const sideCount = new Set(remaining).size;
+  // The saved pointers index the OLD side order (led by the vanished side); after a fallback
+  // they would land on the wrong side, so a fallback restarts both from the new first side.
   const clamp = (pointer: number): number =>
-    Number.isInteger(pointer) && pointer >= 0 && pointer < sideCount ? pointer : 0;
+    !fellBack && Number.isInteger(pointer) && pointer >= 0 && pointer < sideCount ? pointer : 0;
   return createActivationOrder({
     ...rest,
     firstSideId,

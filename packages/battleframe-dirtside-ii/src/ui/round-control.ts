@@ -209,8 +209,16 @@ function refuseIfRoundInProgress(units: RoundUnit[] = gatherUnitsFromCanvas()): 
   }
   const existing = activeRoundCombat();
   const state = existing?.getFlag(FLAG_SCOPE, ROUND_FLAG) as DirtsideRoundState | undefined;
-  if (state && !restoreDirtsideRound(units, state).isComplete()) {
-    return { message: localize("controls.round.inProgress"), level: "warn" };
+  if (!state) {
+    return undefined;
+  }
+  try {
+    if (!restoreDirtsideRound(units, state).isComplete()) {
+      return { message: localize("controls.round.inProgress"), level: "warn" };
+    }
+  } catch {
+    // A stale saved round (its first side's units are gone) cannot be restored; it is not
+    // in progress, so a fresh round may overwrite it instead of bricking the tool.
   }
   return undefined;
 }
