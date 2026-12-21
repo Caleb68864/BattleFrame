@@ -202,12 +202,14 @@ export interface UpdatableActor extends ActorLike {
 export async function convertOrphanToGeneric(
   actor: UpdatableActor,
   orphan: OrphanedActorInfo
-): Promise<void> {
+): Promise<boolean> {
   const update = buildOrphanConversionUpdate(orphan);
 
-  if (typeof actor.update === "function") {
-    await actor.update(update);
+  if (typeof actor.update !== "function") {
+    return false;
   }
+  await actor.update(update);
+  return true;
 }
 
 /**
@@ -331,8 +333,10 @@ export async function offerOrphanConversion(
 
     for (const orphan of group) {
       try {
-        await convertOrphanToGeneric(orphan.actor as UpdatableActor, orphan);
-        converted += 1;
+        // Only an Actor that was actually updated counts as converted.
+        if (await convertOrphanToGeneric(orphan.actor as UpdatableActor, orphan)) {
+          converted += 1;
+        }
       } catch (error) {
         // actor.update rejects in the wild (a locked document, a validation
         // failure, a lost permission). This runs fire-and-forget from the `ready`

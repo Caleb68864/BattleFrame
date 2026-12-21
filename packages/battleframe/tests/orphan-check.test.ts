@@ -188,6 +188,18 @@ describe("buildOrphanConversionUpdate / convertOrphanToGeneric", () => {
   });
 });
 
+describe("conversion count", () => {
+  it("does not count an Actor that has no update method as converted", async () => {
+    const orphans = findOrphanedActors(
+      [actor({ id: "a1", type: "ruleset-a.trooper" })],
+      [module({ id: "ruleset-a", active: false })]
+    );
+    expect(await convertOrphanToGeneric(orphans[0].actor as never, orphans[0])).toBe(false);
+    const count = await offerOrphanConversion(orphans, { confirm: async () => true });
+    expect(count).toBe(0);
+  });
+});
+
 describe("offerOrphanConversion", () => {
   function orphanWithUpdate(id: string, type: string) {
     const update = vi.fn().mockResolvedValue(undefined);
