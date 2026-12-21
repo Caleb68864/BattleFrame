@@ -123,3 +123,12 @@ describe("restoreDirtsideRound when the saved first side has no units left", () 
     expect(restored.activePlayerId()).toBe("B");
   });
 });
+
+describe("restoreDirtsideRound with a malformed saved turnPointer", () => {
+  it.each([Number.NaN, -1, 2.5, undefined])("degrades %s to a playable round", (bad) => {
+    const roster = units(["a1", "A"], ["b1", "B"]);
+    const state = { ...createDirtsideRound(roster, "A").serialize(), turnPointer: bad as unknown as number };
+    // A fallback is not involved here; the pointer must not leave the round without an active player.
+    expect(restoreDirtsideRound(roster, state).activePlayerId()).toBeDefined();
+  });
+});
