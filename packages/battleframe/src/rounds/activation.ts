@@ -272,13 +272,24 @@ export function restoreActivationOrder(
   }
 ): ActivationOrder {
   const { state, ...rest } = params;
+  // The saved first side may have lost every unit mid-round (tokens deleted).
+  // Creating an order with an unknown first side is a caller bug and throws, but
+  // a restore must not brick the round: fall back to the first remaining side.
+  const remaining = rest.units.map((unit) => unit.sideId);
+  const fellBack = remaining.length > 0 && !remaining.includes(state.firstSideId);
+  const firstSideId = fellBack ? remaining[0] : state.firstSideId;
+  const sideCount = new Set(remaining).size;
+  // The saved pointers index the OLD side order (led by the vanished side); after a fallback
+  // they would land on the wrong side, so a fallback restarts both from the new first side.
+  const clamp = (pointer: number): number =>
+    !fellBack && Number.isInteger(pointer) && pointer >= 0 && pointer < sideCount ? pointer : 0;
   return createActivationOrder({
     ...rest,
-    firstSideId: state.firstSideId,
+    firstSideId,
     initial: {
       activatedIds: state.activatedIds,
-      priorityPointer: state.priorityPointer,
-      mainPointer: state.mainPointer,
+      priorityPointer: clamp(state.priorityPointer),
+      mainPointer: clamp(state.mainPointer),
       cachedMainSide: state.cachedMainSide
     }
   });

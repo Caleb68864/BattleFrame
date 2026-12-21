@@ -1,0 +1,423 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/BattleFrame-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c2cd-7000-b76e-d04d55ecadaf
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the BattleFrame repo (a TypeScript Foundry VTT
+monorepo, npm workspaces, vitest) at the current working directory. You run unattended: nobody answers
+questions. When ambiguous, choose the smaller, safer reading, record the choice in your report, continue.
+
+## Hard limits
+- Other agents work in this same directory on other specs that own other files. Edit only the paths under
+  "Allowed files", plus your own report `project/specs/reports/NN.md`. Never touch any other file.
+- Do NOT invent game-rules text, numbers or tables. Fix the defect only; change no behaviour beyond what the spec says.
+- No network, no package installs, no git commands that write.
+- Never weaken, skip or delete an existing test. If an existing test pins the buggy behaviour, update that
+  one assertion to the correct behaviour and say so in the report.
+- Every fix needs a new test that FAILS on the old code. Prove it: write the test first, run it, confirm it
+  fails for the stated reason, then fix.
+- No live Foundry exists. Mocked tests are mocked evidence; say so in the report.
+
+## Running tests
+Focused: `npx vitest run <paths>`. Typecheck: `npx tsc --noEmit` (must stay clean). Before finishing run
+`npx vitest run` once (full) and make sure only your changes affect results.
+
+## Report
+Write `project/specs/reports/NN.md` with sections `## Result` (first word: done / partial / failed),
+`## Changes`, `## Decisions`, `## Not verified`.
+
+---
+
+
+---
+
+# Spec 02 - Fighter attacks use surviving point defence
+Depends: none
+Verify: packages/battleframe-full-thrust/tests
+
+## Goal
+`packages/battleframe-full-thrust/src/combat/fire-fighters.ts` (~line 132) reads `target.system.pds` (design count).
+`combat/missile.ts` and `combat/salvo.ts` use `remainingPds(...)` (`pds - pdsLost`). Make fighter attacks use the
+same helper so a target with `pds: 3, pdsLost: 3` rolls zero anti-fighter dice.
+
+## Tests (new file `tests/fire-fighters-pds.test.ts`)
+Target with pds 3, pdsLost 3 -> zero PDS dice rolled; pds 3, pdsLost 1 -> two; missing pdsLost -> pds unchanged.
+Fails on old code.
+
+## Allowed files
+- packages/battleframe-full-thrust/src/combat/fire-fighters.ts
+- packages/battleframe-full-thrust/tests/fire-fighters-pds.test.ts (new)
+- project/specs/reports/02.md
+
+codex
+I’ll inspect the fighter attack path and nearby combat tests, then write the regression test first and confirm it fails before changing the implementation.
+exec
+/usr/bin/zsh -lc "sed -n '1,240p' packages/battleframe-full-thrust/src/combat/fire-fighters.ts && rg \"remainingPds|fireFighters|fire-fighters\" packages/battleframe-full-thrust/src packages/battleframe-full-thrust/tests" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 184ms:
+/**
+ * A fighter group attacks a ship: it must be within Nmu with the target in its
+ * FORE arc; the target's POINT DEFENCE fires first (shooting down fighters before
+ * they strike); a depleted group then passes a morale roll; then the survivors
+ * roll one die per fighter, an Attack-type group adding +1 to each die, the
+ * target's screens reducing the hits as against beams, and the damage runs
+ * through the shared armour/hull + threshold path. A fired attack spends one
+ * endurance. Engine services injected; carrier bookkeeping is layered above.
+ *
+ * DEFERRED specialised types: only Attack (+N/die vs ships) is applied here.
+ * Heavy (counts as a Level-1 screen vs incoming fire), Interceptor/Torpedo
+ * (dogfight modes), Fast (Nmu move) and Long-Range (endurance N, not the default
+ * 3) touch movement / anti-fighter / dogfight contexts not resolved by this ship-
+ * attack path, and are not yet modelled.
+ *
+ * Sources: FT2 "Fighter Attacks", "Fighter Groups"; More Thrust "Fighter Group
+ * Morale", "Fighter Endurance"; "Specialised Fighter Types".
+ */
+
+import {
+  fighterAttackDamage,
+  enduranceAfterActiveTurn,
+  pdsKillsVsFighters
+} from "./fighters";
+import {
+  type PilotQuality,
+  pilotAttackDice,
+  pilotMoralePasses,
+  pilotMoraleBreaks,
+  pilotRequiresMoraleCheck
+} from "./pilot";
+import { arcForBearing } from "./arcs";
+import { remainingPds, remainingScreens } from "../ship/systems";
+import { applyDamageAndThreshold } from "./apply-damage";
+import type { ShipActorLike } from "../data/ship-state";
+import { requireRules } from "../rules-profile";
+
+export interface FighterFireContext {
+  measure: { between: (a: unknown, b: unknown, mode?: string) => { distance: number } };
+  facing: { bearingOf: (observer: unknown, target: unknown) => number };
+  dice: { rollPool: (count: number, dieSize: number, options?: unknown) => Promise<number[]> };
+}
+
+export interface AttackingGroup {
+  token: unknown;
+  system?: {
+    size?: number;
+    fighterType?: string;
+    pilotQuality?: PilotQuality;
+    endurance?: number;
+    moraleBroken?: boolean;
+    moraleFails?: number;
+  };
+  update?: (data: Record<string, unknown>) => Promise<unknown>;
+}
+
+export interface FighterFireParams {
+  group: AttackingGroup;
+  target: ShipActorLike & { token: unknown; system?: Record<string, any> };
+  context: FighterFireContext;
+}
+
+export interface FighterFireReport {
+  fired: boolean;
+  reason?: "no-fighters" | "out-of-range" | "out-of-arc" | "morale" | "morale-broken" | "exhausted" | "shot-down";
+  distance: number;
+  totalDamage: number;
+  destroyed: boolean;
+  thresholdsCrossed: number[];
+  systemsKnockedOut: number;
+  /** Fighters the target's point defence shot down on the way in. */
+  pdsKills: number;
+  /** The group's pilot quality and type, so the card can say why the dice differ. */
+  pilotQuality?: string;
+  fighterType?: string;
+}
+
+export async function fireFighterGroupAtTarget(
+  params: FighterFireParams
+): Promise<FighterFireReport> {
+  const { group, target, context } = params;
+
+  const size = group.system?.size ?? 0;
+  const quality: PilotQuality = group.system?.pilotQuality ?? "standard";
+  const distance = context.measure.between(group.token, target.token, "centre-to-centre").distance;
+  const bearing = context.facing.bearingOf(group.token, target.token);
+
+  const idle: Omit<FighterFireReport, "reason"> = {
+    fired: false,
+    distance,
+    totalDamage: 0,
+    destroyed: false,
+    thresholdsCrossed: [],
+    systemsKnockedOut: 0,
+    pdsKills: 0,
+    pilotQuality: quality,
+    fighterType: group.system?.fighterType
+  };
+
+  if (size <= 0) {
+    return { ...idle, reason: "no-fighters" };
+  }
+  // A broken group has disengaged; an out-of-fuel group must return to its carrier.
+  if (group.system?.moraleBroken) {
+    return { ...idle, reason: "morale-broken" };
+  }
+  if (typeof group.system?.endurance === "number" && group.system.endurance <= 0) {
+    return { ...idle, reason: "exhausted" };
+  }
+  if (!Number.isFinite(distance) || distance > requireRules().fighterAttackRangeMu) {
+    return { ...idle, reason: "out-of-range" };
+  }
+  // Fighters attack only through their own fore arc.
+  if (arcForBearing(bearing) !== "F") {
+    return { ...idle, reason: "out-of-arc" };
+  }
+
+  // Point defence fires FIRST -- the target's PDS/anti-fighter systems shoot down
+  // fighters before they strike (FT2). Casualties are permanent; persist them.
+  const pds = remainingPds(target.system ?? {});
+  let pdsKills = 0;
+  if (pds > 0) {
+    const pdsFaces = await context.dice.rollPool(pds, requireRules().dieSize);
+    pdsKills = Math.min(size, pdsKillsVsFighters(pdsFaces));
+  }
+  const remaining = size - pdsKills;
+  if (pdsKills > 0 && typeof group.update === "function") {
+    await group.update({ "system.size": remaining });
+  }
+  if (remaining <= 0) {
+    return { ...idle, reason: "shot-down", pdsKills };
+  }
+
+  // Morale: a depleted group (below full strength) rolls before attacking -- as
+  // does a Turkey group even at full strength -- and aborts if the pilot-modified
+  // die (Ace -N, Turkey +N) exceeds the fighters remaining. Consecutive fails
+  // break the group (Turkey after 2, others after 3); a passed check resets the
+  // streak (More Thrust "Fighter Group Morale", "Fighter Pilot Quality").
+  if (pilotRequiresMoraleCheck(remaining, quality)) {
+    const [moraleDie] = await context.dice.rollPool(1, requireRules().dieSize);
+    if (moraleDie !== undefined && !pilotMoralePasses(moraleDie, remaining, quality)) {
+      const fails = (group.system?.moraleFails ?? 0) + 1;
+      if (typeof group.update === "function") {
+        await group.update({ "system.moraleFails": fails, "system.moraleBroken": pilotMoraleBreaks(fails, quality) });
+      }
+      return { ...idle, reason: "morale", pdsKills };
+    }
+    if ((group.system?.moraleFails ?? 0) > 0 && typeof group.update === "function") {
+      await group.update({ "system.moraleFails": 0 });
+    }
+  }
+
+  // An Ace adds one extra attack die to the group's normal ship attack.
+  const rolled = await context.dice.rollPool(pilotAttackDice(remaining, quality), requireRules().dieSize);
+  // An Attack-type group adds +1 to each attack die versus ships.
+  const faces = group.system?.fighterType === "attack" ? rolled.map((f) => f + 1) : rolled;
+  // REMAINING screen level (design − knocked-out generators), as beams score.
+  const screenLevel = remainingScreens(target.system ?? {});
+  const damage = fighterAttackDamage(faces, screenLevel);
+
+  const outcome = await applyDamageAndThreshold(target, damage, context.dice);
+
+  // A fired attack is an active turn: spend one endurance (when the group can
+  // persist it -- some callers pass a read-only group snapshot).
+  if (typeof group.update === "function" && typeof group.system?.endurance === "number") {
+    await group.update({ "system.endurance": enduranceAfterActiveTurn(group.system.endurance) });
+  }
+
+  return {
+    fired: true,
+    distance,
+    totalDamage: damage,
+    destroyed: outcome.destroyed,
+    thresholdsCrossed: outcome.thresholdsCrossed,
+    systemsKnockedOut: outcome.systemsKnockedOut,
+    pdsKills,
+    pilotQuality: quality,
+    fighterType: group.system?.fighterType
+  };
+}
+packages/battleframe-full-thrust/tests/round-control.test.ts:import type { FighterFireReport } from "../src/combat/fire-fighters";
+packages/battleframe-full-thrust/tests/fire-fighters-pds.test.ts:import { fireFighterGroupAtTarget, type FighterFireContext } from "../src/combat/fire-fighters";
+packages/battleframe-full-thrust/tests/systems.test.ts:  remainingPds,
+packages/battleframe-full-thrust/tests/systems.test.ts:    expect(remainingPds({ pds: 3, pdsLost: 3 })).toBe(0);
+packages/battleframe-full-thrust/tests/optional-wiring.test.ts:import { fireFighterGroupAtTarget } from "../src/combat/fire-fighters";
+packages/battleframe-full-thrust/tests/fire-fighters.test.ts:import { fireFighterGroupAtTarget, type FighterFireContext } from "../src/combat/fire-fighters";
+packages/battleframe-full-thrust/src/combat/fire-fighters.ts:import { remainingPds, remainingScreens } from "../ship/systems";
+packages/battleframe-full-thrust/src/combat/fire-fighters.ts:  const pds = remainingPds(target.system ?? {});
+packages/battleframe-full-thrust/src/combat/salvo.ts:import { remainingPds } from "../ship/systems";
+packages/battleframe-full-thrust/src/combat/salvo.ts:  const pds = remainingPds(target.system ?? {});
+packages/battleframe-full-thrust/src/combat/missile.ts:  remainingPds,
+packages/battleframe-full-thrust/src/combat/missile.ts:  const pds = remainingPds(target.system ?? {});
+packages/battleframe-full-thrust/src/combat/fighter-types.ts: * applied in `fire-fighters.ts`; this file adds the still-missing pieces:
+packages/battleframe-full-thrust/src/ship/systems.ts:export function remainingPds(system: ShipSystemLike): number {
+packages/battleframe-full-thrust/src/ship/systems.ts:  for (let i = 0; i < remainingPds(system); i++) refs.push({ type: "pds" });
+packages/battleframe-full-thrust/src/ui/round-control.ts:import { fireFighterGroupAtTarget, type FighterFireReport } from "../combat/fire-fighters";
+
+exec
+/usr/bin/zsh -lc "cat packages/battleframe-full-thrust/tests/fire-fighters-pds.test.ts && sed -n '1,100p' packages/battleframe-full-thrust/src/ship/systems.ts && ls project/specs/reports" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 330ms:
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireFighterGroupAtTarget, type FighterFireContext } from "../src/combat/fire-fighters";
+import { withRules } from "./helpers/world";
+
+let restoreFtWorld: () => void;
+beforeEach(() => {
+  restoreFtWorld = withRules();
+});
+afterEach(() => {
+  restoreFtWorld();
+  vi.unstubAllGlobals();
+});
+
+describe("fighter attacks use surviving PDS", () => {
+  it.each([
+    { label: "all PDS lost", system: { pds: 3, pdsLost: 3 }, expected: 0 },
+    { label: "one PDS lost", system: { pds: 3, pdsLost: 1 }, expected: 2 },
+    { label: "loss counter missing", system: { pds: 3 }, expected: 3 }
+  ])("rolls $expected PDS dice when $label", async ({ system, expected }) => {
+    vi.stubGlobal("CONFIG", { specialStatusEffects: { DEFEATED: "dead" } });
+    const counts: number[] = [];
+    const context: FighterFireContext = {
+      measure: { between: () => ({ distance: 1 }) },
+      facing: { bearingOf: () => 0 },
+      dice: {
+        rollPool: async (count) => {
+          counts.push(count);
+          return Array.from({ length: count }, () => 1);
+        }
+      }
+    };
+    const target = {
+      token: {},
+      system: {
+        ...system,
+        screens: 0,
+        armour: { boxes: 0, damage: 0 },
+        hull: { boxes: 18, damage: 0, rows: 3 },
+        weapons: []
+      },
+      update: async () => undefined,
+      toggleStatusEffect: async () => undefined
+    };
+    const group = { token: {}, system: { size: 6 } };
+
+    await fireFighterGroupAtTarget({ group, target, context });
+
+    expect(counts).toEqual(expected === 0 ? [6] : [expected, 6]);
+  });
+});
+/**
+ * The ship's threshold-check surface, and the design-vs-damage model for its
+ * repairable systems. Each of FCS / PDS / screens carries a DESIGN count plus a
+ * `…Lost` damage counter (remaining = design − lost), exactly mirroring the hull
+ * `boxes`/`damage` pattern; drives carry a `driveHits` counter (N = full, 1 =
+ * half thrust, N = dead). Keeping the design intact is what makes damage-control
+ * repair and an "N/M" SSD possible -- a plain decrement forgot the original.
+ *
+ * Pure -- the dice roll and the actor.update live in the combat orchestrator.
+ *
+ * Sources: FT2 "Threshold Check", "Fire Control System", "Screens"; More Thrust
+ * "Damage Control".
+ */
+
+export type SystemRef =
+  | { type: "weapon"; index: number }
+  | { type: "fcs" }
+  | { type: "pds" }
+  | { type: "screen" }
+  | { type: "drive" };
+
+interface WeaponEntryLike {
+  destroyed?: boolean;
+}
+
+export interface ShipSystemLike {
+  thrust?: number;
+  driveHits?: number;
+  fcs?: number;
+  fcsLost?: number;
+  pds?: number;
+  pdsLost?: number;
+  screens?: number;
+  screensLost?: number;
+  weapons?: WeaponEntryLike[];
+}
+
+const clampMin0 = (n: number): number => (n > 0 ? n : 0);
+
+/** Usable thrust after drive damage: full, half (floor), or dead. */
+export function usableThrust(system: ShipSystemLike): number {
+  const thrust = system.thrust ?? 0;
+  const hits = system.driveHits ?? 0;
+  if (hits >= 2) return 0;
+  if (hits === 1) return Math.floor(thrust / 2);
+  return thrust;
+}
+
+/** Remaining fire-control systems (design − lost). */
+export function remainingFcs(system: ShipSystemLike): number {
+  return clampMin0((system.fcs ?? 0) - (system.fcsLost ?? 0));
+}
+/** Remaining point-defence systems (design − lost). */
+export function remainingPds(system: ShipSystemLike): number {
+  return clampMin0((system.pds ?? 0) - (system.pdsLost ?? 0));
+}
+/** Remaining screen generators (design − lost). */
+export function remainingScreens(system: ShipSystemLike): number {
+  return clampMin0((system.screens ?? 0) - (system.screensLost ?? 0));
+}
+
+/**
+ * One reference per surviving system icon: every live weapon, every remaining
+ * FCS/PDS/screen, and -- if the drives still push -- the drives. This is the list
+ * a threshold check rolls a die against.
+ */
+export function enumerateSurvivingSystems(system: ShipSystemLike): SystemRef[] {
+  const refs: SystemRef[] = [];
+
+  (system.weapons ?? []).forEach((weapon, index) => {
+    if (!weapon.destroyed) {
+      refs.push({ type: "weapon", index });
+    }
+  });
+
+  for (let i = 0; i < remainingFcs(system); i++) refs.push({ type: "fcs" });
+  for (let i = 0; i < remainingPds(system); i++) refs.push({ type: "pds" });
+  for (let i = 0; i < remainingScreens(system); i++) refs.push({ type: "screen" });
+  if (usableThrust(system) > 0) refs.push({ type: "drive" });
+
+  return refs;
+}
+
+/**
+ * The `actor.update` payload for a set of knocked-out systems: weapons flagged
+ * destroyed by index, the FCS/PDS/screen LOST counters incremented per knockout,
+ * and driveHits advanced (half then dead, capped at 2). The design counts are
+ * never touched.
+ */
+export function applySystemKnockouts(
+  system: ShipSystemLike,
+  knocked: readonly SystemRef[]
+): Record<string, any> {
+  const weapons = (system.weapons ?? []).map((w) => ({ ...w }));
+  let fcsLost = system.fcsLost ?? 0;
+  let pdsLost = system.pdsLost ?? 0;
+  let screensLost = system.screensLost ?? 0;
+  let driveHits = system.driveHits ?? 0;
+
+  for (const ref of knocked) {
+02.md
+03.md
+04.md
+05.md
+
+turn interrupted
+tokens used
+5,703

@@ -284,3 +284,62 @@ the canvas. P2 makes it legible to players. P3/P4 are correctness and hygiene.
   to `main` (local run: typecheck clean, 213 files, 1847 tests passed).
 - Still open, needs a live Foundry v14 world: everything marked "unverified live" above. Not doable here.
 - Still open, needs the owner's rules text: the Full Thrust gaps in `roadmap-full-thrust.md`.
+
+## Bug hunt, 2026-12-14 (code reading plus unit runs; no Foundry world)
+
+Four read-only passes (engine, Full Thrust, Dirtside II + Stargrunt II, GREATHELM + InCountry + Simple
+Skirmish). No skipped or assertion-free tests anywhere. Paths are under `packages/`. "Queued" means it is in
+the Luna spec queue for this run; the rest are open. None of these touches rules text.
+
+**Queued (clear defects, unit-testable):**
+- Q1 Full Thrust: an intercepted missile survives and flies again (`battleframe-full-thrust/src/ui/round-control.ts`
+  `struck = report.attacked`; `combat/missile.ts` returns `attacked:false, intercepted:true`); the report card also
+  tests `!attacked` before `intercepted`, so the "point defence destroyed it" text is unreachable.
+- Q2 Full Thrust: fighter attacks use design `pds`, not `pds - pdsLost` (`combat/fire-fighters.ts`); missile and salvo use `remainingPds`.
+- Q3 Full Thrust: salvo and needle pick the first launcher, then arc-check only it (`combat/salvo.ts`, `combat/needle.ts`);
+  a later launcher that bears is ignored.
+- Q4 Full Thrust: a grade missing from `variableHullGradePercent` gives a NaN hull (`ship/variable-hull.ts`, via `data/fleet-import.ts`).
+- Q5 Full Thrust: actor name goes unescaped into a dialog (`ui/ownership-warning.ts`); names come from imported JSON.
+- Q6 Engine: `restoreActivationOrder` throws when the saved first side has no units left (`battleframe/src/rounds/activation.ts`
+  `orderedSides`); the round is then uncontrollable. Fall back to the first remaining side.
+- Q7 GREATHELM: a malformed saved `turnPointer` (NaN, negative, string) bricks a resumed round (`battleframe-greathelm/src/round/session.ts`).
+- Q8 GREATHELM: `nearestEnemy` and `findDefenderInBaseContact` do not skip removed knights (`ui/round-control.ts`); session.ts does.
+- Q9 InCountry: `controlPointsFor` grants the losing-initiative bonus when `wonInitiative` is omitted (`round/command.ts`).
+- Q10 Dirtside II: `advanceTurnCore` runs `turnEndUpdate` (clears activated/underFire) before `advanceRoundCore` may refuse with `inProgress`.
+
+**Open, not queued (need a decision, a live check, or are larger):**
+- Engine: a failed advance is swallowed by `performAdvance` after flags were cleared, so the table sticks with no message
+  (`rounds/ready-advance.ts`); the ready flag can land on another scene than the player reads (`readyDoc()` per client);
+  `convertOrphanToGeneric` counts an actor converted when it has no `update`; `findOrphanedActors` may skip the very actors
+  it targets if a disabled module's actor has no `type` (needs a live check, read `_source.type`); a random main-side draw
+  may differ between display and click; undefined disposition is not treated as Neutral (copied `sideFromDisposition`);
+  settings getters throw if read before registration.
+- Full Thrust: end-of-turn cleanup (missile flight, fighter endurance, thrust and recovery flags) is skipped when the fire phase
+  completes and Ready is pressed (`advanceFireOrder` unsets the flag; may be intended); `advancePhaseCore` reported
+  "fire phase begins" when `beginFirePhaseAction` returned early (FIXED 2026-12-21, now warns); `validateAllocation` ignores aft fire (latent, no caller);
+  cancelled Plot dialog may record an empty plot; net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` loops on
+  `rows: Infinity`; `kgunDamageForFace(cls, penFace ?? 0)` doubles damage when the pool returns no face.
+  `round-control.ts` (2564 lines) has no unit coverage of phase transitions.
+- Dirtside II: command loss reads the post-update damage in `updateActor`, so it likely never fires live (needs `preUpdateActor`);
+  fire, chit pot and status sync have no non-test caller (unfinished UI); a no-draw chit result reports "damaged" against
+  armour 0 (a rules question).
+- Stargrunt II: activation budget and pass are unreachable from the UI; fire at a fully wiped target still reports a result;
+  `activeRoundCombat` ignores the round flag; tie-break does not reroll equal rolls (rules question).
+- GREATHELM: the session wedges if the courage phase throws on the last die; resumed rounds lose earlier spend order;
+  a clash that fails after damage can double-apply on retry; `isProfileComplete` requires a bonus above 0.
+- Simple Skirmish: Run Round has no battle-over guard and wiped sides roll initiative (InCountry has the guard).
+- InCountry: activating with an invalid target spends the activation silently; `resolveActivation` does not check its target;
+  `armorRating` shows a dash for a modifier of 0.
+
+## Resume point (updated 2026-12-21; supersedes the 2026-12-14 note)
+
+- Q1 to Q10 above are fixed on `hunt/bug-hunt-1214` (PR #13), each with a test that fails on the old code (verified by
+  reverting the source). Claude re-read and finished the parked Luna edits for Q1 to Q5 and wrote Q6 to Q10 directly.
+  Independent review caught two regressions in the Q4 fix (a sheet could fail to open on an unmapped hull grade; an
+  explicit hull block was rejected); both fixed and tested. Q10 note: the refusal check now runs before the marker reset.
+- Second review pass fixed: restore after a first-side fallback restarts pointers (3+ sides); Dirtside advance no longer throws on a stale saved round.
+- New finding: Dirtside `orderedPlayers` (`round/session.ts`) still throws on a saved first side with no units; `refuseIfRoundInProgress` now catches it and starts a fresh round, other callers of `restoreDirtsideRound` do not.
+- Tests: `tsc --noEmit` clean, 224 files, 1891 tests passed.
+- Still open: the "Open, not queued" list above (needs decisions or a live Foundry v14 world). Full Thrust
+  `ui/round-control.ts` now has phase-transition tests (`tests/phase-transitions.test.ts`: begin fire phase, plot/fire round
+  trip, non-GM refusal); fire-order completion (`advanceFireOrder`) and the per-action handlers are still untested.

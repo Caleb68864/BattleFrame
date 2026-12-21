@@ -78,7 +78,19 @@ function parseShip(raw: any, errors: string[]): ShipCreateData | null {
   // rows by class).
   // A recognised `hullGrade` opts this ship into the Fleet Book variable-hull system.
   const hullGrade: HullGrade | "" = HULL_GRADES.includes(raw.hullGrade) ? raw.hullGrade : "";
-  const derivedHull = { ...hullTrackForGrade(mass, hullGrade), damage: 0 };
+  // An explicit hull block does not need the grade's derived size, so a grade the profile
+  // has no percentage for only rejects a ship whose hull would have been derived from it.
+  const explicitHull = raw.hull && typeof raw.hull === "object";
+  let derivedHull: { boxes: number; rows: number; damage: number };
+  try {
+    derivedHull = { ...hullTrackForGrade(mass, hullGrade), damage: 0 };
+  } catch (error) {
+    if (!explicitHull) {
+      throw error;
+    }
+    // Keep the graded ship's row count (the variable-hull system) for a missing `rows`.
+    derivedHull = { ...hullTrackForGrade(mass, ""), rows: requireRules().variableHullRows, damage: 0 };
+  }
   const hull = raw.hull && typeof raw.hull === "object"
     ? {
         boxes: clampInt(raw.hull.boxes, 1, 10_000, derivedHull.boxes),
@@ -140,9 +152,15 @@ export function parseFleet(input: unknown): FleetParseResult {
 
   const ships: ShipCreateData[] = [];
   for (const raw of rawShips) {
-    const ship = parseShip(raw, errors);
-    if (ship) {
-      ships.push(ship);
+    try {
+      const ship = parseShip(raw, errors);
+      if (ship) {
+        ships.push(ship);
+      }
+    } catch (error) {
+      const name = raw && typeof raw.name === "string" && raw.name.trim() ? raw.name : "Ship";
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${name}: ${message}`);
     }
   }
 

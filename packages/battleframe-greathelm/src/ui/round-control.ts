@@ -278,7 +278,8 @@ export function nearestEnemy(
   let best: NearestEnemy | undefined;
 
   for (const other of knights) {
-    if (other.playerId === knight.playerId || other.id === knight.id) {
+    // A removed knight (damage limit or fled) is out of play; session.ts skips them the same way.
+    if (other.playerId === knight.playerId || other.id === knight.id || isKnightRemoved(other.actor)) {
       continue;
     }
 

@@ -1,0 +1,353 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/BattleFrame-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c292-7150-bacd-c9b6bf584627
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the BattleFrame repo (a TypeScript Foundry VTT
+monorepo, npm workspaces, vitest) at the current working directory. You run unattended: nobody answers
+questions. When ambiguous, choose the smaller, safer reading, record the choice in your report, continue.
+
+## Hard limits
+- Other agents work in this same directory on other specs that own other files. Edit only the paths under
+  "Allowed files", plus your own report `project/specs/reports/NN.md`. Never touch any other file.
+- Do NOT invent game-rules text, numbers or tables. Fix the defect only; change no behaviour beyond what the spec says.
+- No network, no package installs, no git commands that write.
+- Never weaken, skip or delete an existing test. If an existing test pins the buggy behaviour, update that
+  one assertion to the correct behaviour and say so in the report.
+- Every fix needs a new test that FAILS on the old code. Prove it: write the test first, run it, confirm it
+  fails for the stated reason, then fix.
+- No live Foundry exists. Mocked tests are mocked evidence; say so in the report.
+
+## Running tests
+Focused: `npx vitest run <paths>`. Typecheck: `npx tsc --noEmit` (must stay clean). Before finishing run
+`npx vitest run` once (full) and make sure only your changes affect results.
+
+## Report
+Write `project/specs/reports/NN.md` with sections `## Result` (first word: done / partial / failed),
+`## Changes`, `## Decisions`, `## Not verified`.
+
+---
+
+
+---
+
+# Spec 04 - A hull grade missing from the rules profile must not give NaN
+Depends: none
+Verify: packages/battleframe-full-thrust/tests
+
+## Goal
+`src/ship/variable-hull.ts` `hullBoxesForGrade` reads `requireRules().variableHullGradePercent[grade]`, which is
+`undefined` when the profile omits that grade, giving `NaN` boxes (reached through `src/data/fleet-import.ts` ~line 75
+via `hullTrackForGrade`; import accepts any grade in `HULL_GRADES`). Required: if the profile has no finite
+percentage for the grade, `hullBoxesForGrade` throws a clear Error naming the grade, and the fleet import reports it
+as an ordinary import error for that ship (use the import's existing error mechanism) instead of producing a NaN hull.
+Make no change when the value is present. Do not add rules numbers.
+
+## Tests (new `tests/hull-grade-missing.test.ts`)
+Profile `{variableHullGradePercent:{average:30}}` with grade `super` -> error/import error, never NaN; a present grade
+still works. Fails on old code.
+
+## Allowed files
+- packages/battleframe-full-thrust/src/ship/variable-hull.ts
+- packages/battleframe-full-thrust/src/data/fleet-import.ts
+- packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts (new)
+- project/specs/reports/04.md
+
+codex
+I’ll inspect the hull calculation and fleet import’s current error path, then add the failing regression test before changing either implementation file. I’ll keep edits within the listed files and report exactly which checks ran.
+exec
+/usr/bin/zsh -lc "sed -n '1,240p' packages/battleframe-full-thrust/src/ship/variable-hull.ts && sed -n '1,180p' packages/battleframe-full-thrust/src/data/fleet-import.ts && rg -n \"fleet-import|hullBoxesForGrade|variableHullGradePercent\" packages/battleframe-full-thrust/tests packages/battleframe-full-thrust/src" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 192ms:
+/**
+ * Fleet Book 1 OPTIONAL variable hull strength (roadmap P2 #19). The Fleet Book
+ * alternative to FT2's fixed Military/Merchant damage rule: hull boxes become a
+ * purchasable design choice. An opt-in layer -- it does NOT change the FT2 fixed
+ * model in ship/hull.ts (warshipDamagePoints) or ship/design.ts. The row/threshold
+ * layout reuses ship/hull.ts rowBoundaries so the damage-track structure is shared.
+ *
+ * Source (user's "Variable Hull Strength" note): (rule text removed; see the rulebook) The five
+ * grades take N/N/N percent of MASS. (rule text removed; see the rulebook)
+ *
+ * ASSUMPTIONS (flagged, not invented):
+ *  - The note's worked example is a MASS-60 ship, where every grade's percentage
+ *    is a whole number of boxes. It does not state how a fractional box count
+ *    rounds. We use nearest-integer rounding (Math.round); if the intent was
+ *    floor/ceil this is a one-line change.
+ *  - Points cost is derived straight from the note ((rule text removed; see the rulebook)) and, since
+ *    boxes == MASS used, equals 2 x boxes -- independent of the total MASS. The
+ *    total MASS only bounds which grades/box counts are legal (10-50 percent).
+ */
+
+import { rowBoundaries, shipClass, thresholdRows, warshipDamagePoints } from "./hull";
+import { requireRules } from "../rules-profile";
+import { HULL_GRADES, type HullGrade } from "../constants";
+
+export { HULL_GRADES, type HullGrade };
+
+/**
+ * Hull (damage) box count for a chosen grade on a ship of `totalMass`: the grade's
+ * percentage of the total MASS (rounded to a whole box -- see the file's rounding
+ * assumption). Under this system that box count is also the MASS spent on the hull.
+ */
+export function hullBoxesForGrade(totalMass: number, grade: HullGrade): number {
+  const percentage = requireRules().variableHullGradePercent[grade];
+  if (!Number.isFinite(percentage)) {
+    throw new Error(`Variable hull percentage is missing or invalid for grade "${grade}"`);
+  }
+  return Math.round((totalMass * percentage) / 100);
+}
+
+/**
+ * The MASS a chosen hull-box count consumes. In this system the box count IS the
+ * MASS figure, so this is the identity -- named for the callers that reason about
+ * the ship's MASS budget rather than its damage track.
+ */
+export function variableHullMassUsed(boxes: number): number {
+  return boxes;
+}
+
+/**
+ * Points cost of a chosen hull-box count: 2 x the MASS used, and MASS used == the
+ * box count, so 2 x boxes. (Every grade costs the same per box; toughness is paid
+ * for in MASS, not in a higher points multiplier.)
+ */
+export function variableHullPointsCost(boxes: number): number {
+  return requireRules().variableHullPointsPerMass * boxes;
+}
+
+/**
+ * Points cost of a grade on a ship of `totalMass`: the cost of the box count that
+ * grade yields. Convenience over hullBoxesForGrade + variableHullPointsCost.
+ */
+export function hullPointsForGrade(totalMass: number, grade: HullGrade): number {
+  return variableHullPointsCost(hullBoxesForGrade(totalMass, grade));
+}
+
+/**
+ * The damage-track layout for a variable box count: cumulative box counts at which
+ * each of the `rows` (default 4) completes, reusing ship/hull.ts rowBoundaries so
+ * uneven boxes go into the upper rows (Fleet Book) exactly as the fixed FT2 track
+ * does. The last entry equals `boxes` (destruction).
+ */
+export function variableHullLayout(boxes: number, rows: number = requireRules().variableHullRows): number[] {
+  return rowBoundaries(boxes, rows);
+}
+
+/**
+ * The hull track a ship of `totalMass` gets for a grade: the grade's boxes on the
+ * variable-hull rows, or with no grade the fixed FT2 track (warship boxes, rows by
+ * class). The one derivation fleet import and the ship sheet both use. An unknown
+ * grade counts as none.
+ */
+export function hullTrackForGrade(totalMass: number, grade: string | undefined): { boxes: number; rows: number } {
+  if (grade && (HULL_GRADES as readonly string[]).includes(grade)) {
+    return { boxes: hullBoxesForGrade(totalMass, grade as HullGrade), rows: requireRules().variableHullRows };
+  }
+  return { boxes: warshipDamagePoints(totalMass), rows: thresholdRows(shipClass(totalMass)) };
+}
+/**
+ * Fleet import: turns a bring-your-own-data fleet (a JSON object/string the
+ * player writes) into Foundry Actor create-data, so a player can import their
+ * whole fleet at once rather than the GM hand-building every ship. Pure parsing
+ * + validation here; the `Actor.create` call is the importer glue.
+ *
+ * We ship NO fleet data -- this only reads the USER's own file. Unknown/invalid
+ * fields are defaulted or dropped (with an error note) rather than rejected, so a
+ * small typo does not lose the whole fleet.
+ */
+
+import {
+  MODULE_ID,
+  SHIP_ACTOR_TYPE,
+  FIRE_ARCS,
+  WEAPON_KINDS,
+  type FireArc,
+  type WeaponKind
+} from "../constants";
+import { hullTrackForGrade } from "../ship/variable-hull";
+import { HULL_GRADES, type HullGrade } from "../constants";
+import { requireRules } from "../rules-profile";
+
+export interface ShipCreateData {
+  name: string;
+  type: string;
+  system: Record<string, any>;
+}
+
+export interface FleetParseResult {
+  ships: ShipCreateData[];
+  errors: string[];
+}
+
+/** Rounds + clamps a numeric field to [min, max]; uses fallback only when absent/non-numeric. */
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === "number" ? Math.round(value) : NaN;
+  if (!Number.isFinite(n)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, n));
+}
+
+/** A non-negative integer, defaulting when absent/invalid (no upper clamp). */
+function nonNegInt(value: unknown, fallback: number): number {
+  const n = typeof value === "number" ? Math.round(value) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function parseWeapon(raw: any, shipName: string, errors: string[]): Record<string, any> | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  if (!WEAPON_KINDS.includes(raw.kind)) {
+    errors.push(`${shipName}: dropped weapon with unknown kind "${raw.kind}"`);
+    return null;
+  }
+  const kind = raw.kind as WeaponKind;
+  const arcs = Array.isArray(raw.arcs)
+    ? raw.arcs.filter((a: unknown): a is FireArc => FIRE_ARCS.includes(a as FireArc))
+    : [];
+  const weaponClass =
+    typeof raw.weaponClass === "number" && raw.weaponClass >= 1 ? Math.round(raw.weaponClass) : null;
+
+  return { kind, weaponClass, arcs, destroyed: false, spent: false };
+}
+
+function parseShip(raw: any, errors: string[]): ShipCreateData | null {
+  if (!raw || typeof raw !== "object") {
+    errors.push("skipped a fleet entry that was not an object");
+    return null;
+  }
+
+  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name : "Ship";
+  const mass = clampInt(raw.mass, 1, 100, 30);
+
+  // Hull: explicit if given, else derived from MASS (warship half-MASS boxes,
+  // rows by class).
+  // A recognised `hullGrade` opts this ship into the Fleet Book variable-hull system.
+  const hullGrade: HullGrade | "" = HULL_GRADES.includes(raw.hullGrade) ? raw.hullGrade : "";
+  const derivedHull = { ...hullTrackForGrade(mass, hullGrade), damage: 0 };
+  const hull = raw.hull && typeof raw.hull === "object"
+    ? {
+        boxes: clampInt(raw.hull.boxes, 1, 10_000, derivedHull.boxes),
+        rows: clampInt(raw.hull.rows, 1, 100, derivedHull.rows),
+        damage: 0
+      }
+    : derivedHull;
+
+  const armour = { boxes: nonNegInt(raw.armour?.boxes, 0), damage: 0 };
+
+  const weapons = Array.isArray(raw.weapons)
+    ? raw.weapons.map((w: any) => parseWeapon(w, name, errors)).filter((w: any): w is Record<string, any> => w !== null)
+    : [];
+
+  return {
+    name,
+    type: `${MODULE_ID}.${SHIP_ACTOR_TYPE}`,
+    system: {
+      mass,
+      thrust: clampInt(raw.thrust, 0, requireRules().maxThrust, 4),
+      ftl: raw.ftl === undefined ? true : raw.ftl !== false,
+      driveHits: 0,
+      hull,
+      hullGrade,
+      armour,
+      fcs: nonNegInt(raw.fcs, 1),
+      screens: clampInt(raw.screens, 0, requireRules().maxScreenLevel, 0),
+      pds: nonNegInt(raw.pds, 0),
+      damageControl: nonNegInt(raw.damageControl, 0),
+      velocity: nonNegInt(raw.velocity, 0),
+      course: clampInt(raw.course, 1, requireRules().courses, 12),
+      pointsValue: nonNegInt(raw.pointsValue, 0),
+      weapons
+    }
+  };
+}
+
+/**
+ * Parses a fleet (a JSON string or an already-parsed object with a `ships`
+ * array) into ship Actor create-data. Returns the ships plus any non-fatal
+ * errors (dropped weapons, skipped entries).
+ */
+export function parseFleet(input: unknown): FleetParseResult {
+  const errors: string[] = [];
+
+  let data: any = input;
+  if (typeof input === "string") {
+    try {
+      data = JSON.parse(input);
+    } catch {
+      return { ships: [], errors: ["could not parse the fleet JSON"] };
+    }
+  }
+
+  const rawShips = Array.isArray(data) ? data : data?.ships;
+  if (!Array.isArray(rawShips)) {
+    return { ships: [], errors: ['expected a fleet with a "ships" array (or a bare array of ships)'] };
+  }
+
+  const ships: ShipCreateData[] = [];
+  for (const raw of rawShips) {
+    try {
+      const ship = parseShip(raw, errors);
+      if (ship) {
+        ships.push(ship);
+      }
+    } catch (error) {
+      const name = raw && typeof raw.name === "string" && raw.name.trim() ? raw.name : "Ship";
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${name}: ${message}`);
+    }
+  }
+
+  return { ships, errors };
+}
+packages/battleframe-full-thrust/tests/fleet-import.test.ts:2:import { parseFleet } from "../src/data/fleet-import";
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:8:import { hullBoxesForGrade } from "../src/ship/variable-hull";
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:61:      boxes: hullBoxesForGrade(50, "strong"),
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:79:    const data = ship({ mass: 50, hullGrade: "weak", hull: { boxes: hullBoxesForGrade(50, "weak"), rows: 4, damage: 0 } });
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:85:    expect(changes.system.hull.boxes).toBe(hullBoxesForGrade(80, "weak"));
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:94:    expect(changes["system.hull.boxes"]).toBe(hullBoxesForGrade(50, "fragile"));
+packages/battleframe-full-thrust/tests/hull-grade-sheet.test.ts:95:    expect(changes["system.hull.damage"]).toBe(hullBoxesForGrade(50, "fragile"));
+packages/battleframe-full-thrust/tests/recovery-and-variable-hull.test.ts:2:import { parseFleet } from "../src/data/fleet-import";
+packages/battleframe-full-thrust/tests/recovery-and-variable-hull.test.ts:4:import { hullBoxesForGrade, hullPointsForGrade } from "../src/ship/variable-hull";
+packages/battleframe-full-thrust/tests/recovery-and-variable-hull.test.ts:25:      boxes: hullBoxesForGrade(50, "strong"),
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:4:  hullBoxesForGrade,
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:30:describe("hullBoxesForGrade (MASS 60 worked example)", () => {
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:32:    expect(hullBoxesForGrade(60, "fragile")).toBe(6);
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:33:    expect(hullBoxesForGrade(60, "weak")).toBe(12);
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:34:    expect(hullBoxesForGrade(60, "average")).toBe(18);
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:35:    expect(hullBoxesForGrade(60, "strong")).toBe(24);
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:36:    expect(hullBoxesForGrade(60, "super")).toBe(30);
+packages/battleframe-full-thrust/tests/variable-hull.test.ts:45:    expect(hullBoxesForGrade(25, "average")).toBe(8);
+packages/battleframe-full-thrust/tests/helpers/world.ts:154:  variableHullGradePercent: {
+packages/battleframe-full-thrust/tests/rules-profile.test.ts:141:      variableHullGradePercent: 7
+packages/battleframe-full-thrust/tests/rules-profile.test.ts:146:    expect(profile.variableHullGradePercent).toEqual({});
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:2:import { parseFleet } from "../src/data/fleet-import";
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:3:import { hullBoxesForGrade } from "../src/ship/variable-hull";
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:17:    withRules({ ...BLANK_PROFILE, ...SCENARIO_RULES, variableHullGradePercent: { average: 30 } });
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:18:    expect(() => hullBoxesForGrade(60, "super")).toThrow(/super/);
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:22:    withRules({ ...BLANK_PROFILE, ...SCENARIO_RULES, variableHullGradePercent: { average: 30 } });
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:30:    withRules({ ...BLANK_PROFILE, ...SCENARIO_RULES, variableHullGradePercent: { average: 30 } });
+packages/battleframe-full-thrust/tests/hull-grade-missing.test.ts:31:    expect(hullBoxesForGrade(60, "average")).toBe(18);
+packages/battleframe-full-thrust/src/ui/round-control.ts:57:import { parseFleet } from "../data/fleet-import";
+packages/battleframe-full-thrust/src/constants.ts:111: * (`variableHullGradePercent`); the set of grades is the shape of the system.
+packages/battleframe-full-thrust/src/ship/variable-hull.ts:32:export function hullBoxesForGrade(totalMass: number, grade: HullGrade): number {
+packages/battleframe-full-thrust/src/ship/variable-hull.ts:33:  const percentage = requireRules().variableHullGradePercent[grade];
+packages/battleframe-full-thrust/src/ship/variable-hull.ts:60: * grade yields. Convenience over hullBoxesForGrade + variableHullPointsCost.
+packages/battleframe-full-thrust/src/ship/variable-hull.ts:63:  return variableHullPointsCost(hullBoxesForGrade(totalMass, grade));
+packages/battleframe-full-thrust/src/ship/variable-hull.ts:84:    return { boxes: hullBoxesForGrade(totalMass, grade as HullGrade), rows: requireRules().variableHullRows };
+packages/battleframe-full-thrust/src/rules-profile.ts:170:  variableHullGradePercent: Readonly<Record<string, number>>;
+packages/battleframe-full-thrust/src/rules-profile.ts:320:  variableHullGradePercent: {},
+
+turn interrupted
+tokens used
+3,217

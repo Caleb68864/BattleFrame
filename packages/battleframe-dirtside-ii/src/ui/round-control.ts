@@ -167,6 +167,11 @@ async function getOrCreateCombat(): Promise<any | undefined> {
 
 /** "End Turn / New Round": resets markers then opens a fresh round (the advance callback, G4). */
 export async function advanceTurnCore(): Promise<AdvanceOutcome> {
+  // Refuse FIRST: a refused advance (round still in progress) must not clear any marker.
+  const refusal = refuseIfRoundInProgress();
+  if (refusal) {
+    return refusal;
+  }
   // Clear every unit's per-turn markers.
   const actors = (glob().game?.actors?.contents ?? glob().game?.actors ?? []) as any[];
   for (const actor of actors) {
@@ -197,6 +202,27 @@ export interface AdvanceOutcome {
   level: "info" | "warn" | "error";
 }
 
+/** The "round in progress" refusal when a saved round still has units to activate; otherwise undefined. */
+function refuseIfRoundInProgress(units: RoundUnit[] = gatherUnitsFromCanvas()): AdvanceOutcome | undefined {
+  if (units.length === 0) {
+    return undefined;
+  }
+  const existing = activeRoundCombat();
+  const state = existing?.getFlag(FLAG_SCOPE, ROUND_FLAG) as DirtsideRoundState | undefined;
+  if (!state) {
+    return undefined;
+  }
+  try {
+    if (!restoreDirtsideRound(units, state).isComplete()) {
+      return { message: localize("controls.round.inProgress"), level: "warn" };
+    }
+  } catch {
+    // A stale saved round (its first side's units are gone) cannot be restored; it is not
+    // in progress, so a fresh round may overwrite it instead of bricking the tool.
+  }
+  return undefined;
+}
+
 export async function advanceRoundCore(): Promise<AdvanceOutcome> {
   const units = gatherUnitsFromCanvas();
   if (units.length === 0) {
@@ -204,14 +230,9 @@ export async function advanceRoundCore(): Promise<AdvanceOutcome> {
   }
 
   const existing = activeRoundCombat();
-  if (existing) {
-    const state = existing.getFlag(FLAG_SCOPE, ROUND_FLAG) as DirtsideRoundState | undefined;
-    if (state) {
-      const round = restoreDirtsideRound(units, state);
-      if (!round.isComplete()) {
-        return { message: localize("controls.round.inProgress"), level: "warn" };
-      }
-    }
+  const refusal = refuseIfRoundInProgress(units);
+  if (refusal) {
+    return refusal;
   }
 
   try {

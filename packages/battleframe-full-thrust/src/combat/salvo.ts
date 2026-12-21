@@ -59,8 +59,10 @@ export async function resolveSalvoAtTarget(params: SalvoParams): Promise<SalvoRe
   };
 
   const weapons = attacker.system?.weapons ?? [];
-  const index = weapons.findIndex((w) => w.kind === "salvo" && !w.destroyed && !w.spent);
-  if (index < 0) {
+  const usableIndices = weapons
+    .map((w, index) => ({ weapon: w, index }))
+    .filter(({ weapon }) => weapon.kind === "salvo" && !weapon.destroyed && !weapon.spent);
+  if (usableIndices.length === 0) {
     return { ...idle, reason: "no-salvo" };
   }
 
@@ -69,9 +71,11 @@ export async function resolveSalvoAtTarget(params: SalvoParams): Promise<SalvoRe
     return { ...idle, reason: "out-of-range" };
   }
   const bearing = context.facing.bearingOf(attacker.token, target.token);
-  if (!weaponBearsOn(weapons[index].arcs ?? [], bearing)) {
+  const launcher = usableIndices.find(({ weapon }) => weaponBearsOn(weapon.arcs ?? [], bearing));
+  if (!launcher) {
     return { ...idle, reason: "out-of-arc" };
   }
+  const { index } = launcher;
 
   // Missiles that reach the target (N dice of the salvo of 6).
   const [onTargetDie] = await context.dice.rollPool(1, requireRules().dieSize);

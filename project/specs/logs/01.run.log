@@ -1,0 +1,791 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/BattleFrame-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c5e8-79c0-b9fa-4310c8bea2ec
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the BattleFrame repo (a TypeScript Foundry VTT
+monorepo, npm workspaces, vitest) at the current working directory. You run unattended: nobody answers
+questions. When ambiguous, choose the smaller, safer reading, record the choice in your report, continue.
+
+## Hard limits
+- Other agents work in this same directory on other specs that own other files. Edit only the paths under
+  "Allowed files", plus your own report `project/specs/reports/NN.md`. Never touch any other file.
+- Do NOT invent game-rules text, numbers or tables. Fix the defect only; change no behaviour beyond what the spec says.
+- No network, no package installs, no git commands that write.
+- Never weaken, skip or delete an existing test. If an existing test pins the buggy behaviour, update that
+  one assertion to the correct behaviour and say so in the report.
+- Every fix needs a new test that FAILS on the old code. Prove it: write the test first, run it, confirm it
+  fails for the stated reason, then fix.
+- No live Foundry exists. Mocked tests are mocked evidence; say so in the report.
+
+## Running tests
+Focused: `npx vitest run <paths>`. Typecheck: `npx tsc --noEmit` (must stay clean). Before finishing run
+`npx vitest run` once (full) and make sure only your changes affect results.
+
+## Report
+Write `project/specs/reports/NN.md` with sections `## Result` (first word: done / partial / failed),
+`## Changes`, `## Decisions`, `## Not verified`.
+
+---
+
+
+---
+
+# Spec 01 - Intercepted missiles must not survive
+Depends: none
+Verify: packages/battleframe-full-thrust/tests
+
+## Goal
+In Full Thrust, a missile destroyed by point defence is removed and reported as intercepted.
+Defect: `combat/missile.ts` returns `{...idle, intercepted: true}` (so `attacked: false`) for an intercepted
+missile. In `src/ui/round-control.ts`, `advanceMissilesCore` computes `struck = report.attacked`, so the
+intercepted missile lands in `survivors` and flies again next phase. Also `buildMissileReportHtml` tests
+`!report.attacked` before `report.intercepted`, so the "Point defence destroyed the missile" text is unreachable
+(the card says "No strike (no target)").
+
+## Required
+1. An intercepted missile is not kept in `survivors`; a missile that simply did not attack (no target) still is.
+2. `buildMissileReportHtml` shows the intercepted text when `report.intercepted` is true, before the no-strike branch.
+3. `tests/round-control.test.ts` ~line 257 uses an invented report with `attacked: true, intercepted: true`;
+   change it to the shape the real code produces (`attacked: false, intercepted: true`).
+
+## Tests (new, in a new file `packages/battleframe-full-thrust/tests/missile-intercept.test.ts`)
+a. Report card HTML for `{attacked:false, intercepted:true}` contains the intercepted wording, not the no-target wording.
+b. An advance with one missile whose report is intercepted leaves zero survivors; with a plain miss leaves one.
+   If `advanceMissilesCore` cannot be driven without Foundry globals, extract the survivor decision into a small
+   exported pure function in round-control.ts and test that.
+
+## Allowed files
+- packages/battleframe-full-thrust/src/ui/round-control.ts
+- packages/battleframe-full-thrust/tests/round-control.test.ts
+- packages/battleframe-full-thrust/tests/missile-intercept.test.ts (new)
+- project/specs/reports/01.md
+
+codex
+I’ll inspect the missile advance/report code and the focused tests, then add the failing regression tests before changing implementation. I’ll keep edits within the allowed files and record any assumptions in the report.
+exec
+/usr/bin/zsh -lc "sed -n '1,260p' packages/battleframe-full-thrust/src/ui/round-control.ts && sed -n '220,300p' packages/battleframe-full-thrust/tests/round-control.test.ts && ls packages/battleframe-full-thrust/tests" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 174ms:
+/**
+ * The Full Thrust scene-control glue: the user's way into the turn loop. It adds
+ * a "Full Thrust" scene control whose tools drive the two mechanical actions --
+ * plot a ship's movement order, and fire a ship at a target -- reachable by
+ * clicking, so the combat/movement code below survives tree-shaking (this
+ * project's recurring "green tests, dead code" failure). Everything above the
+ * Foundry glue is injectable and unit-tested; the glue at the bottom answers
+ * Foundry's own hooks and reads the live `game.battleframe` services.
+ *
+ * Sources: FT2 "Sequence of Play" (fire phase), "Movement Orders".
+ */
+
+import {
+  MODULE_ID,
+  FIGHTER_GROUP_ACTOR_TYPE,
+  SHIP_ACTOR_TYPE,
+  PLOTTED_ORDER_FLAG,
+  FIRE_PHASE_FLAG,
+  HELD_FLAG,
+  ACTIVE_MISSILES_FLAG,
+  WAVE_GUN_CHARGE_FLAG,
+  LAUNCHED_GROUPS_FLAG,
+  RECOVERED_THIS_TURN_FLAG,
+  THRUSTED_THIS_TURN_FLAG
+} from "../constants";
+import { sweepFighterEndurance, type EnduranceGroupActor, type EnduranceSweepResult } from "../combat/fighter-endurance";
+import type { AftFireOption } from "../combat/aft-fire";
+import { tr } from "../localize";
+import {
+  collectFireShips,
+  canShipFire,
+  shipSideOf,
+  createFireOrder,
+  restoreFireOrder,
+  determineInitiative,
+  firePhaseStatusLine,
+  type ActivationOrderLike,
+  type RoundsApiLike,
+  type FireSessionState
+} from "../round/fire-session";
+import { fireShipAtTarget, type FireContext, type FireReport, type FiringShip } from "../combat/fire-ship";
+import { fireShipSplit, type FireShipSplitReport } from "../combat/fire-ship-split";
+import { advanceMissile, missileExpired, type ActiveMissile } from "../combat/missile-phase";
+import { resolveMissileAttack, missileCanAttack, type MissileAttackReport, type MissileWarhead } from "../combat/missile";
+import { drawMissiles, clearMissiles } from "./missile-overlay";
+import { waveGunDiceAtRange, waveGunDamage, novaCannonDiceForTurn, novaCannonDamage, waveGunChargeAfterTurn, waveGunIsCharged, waveGunChargeAfterFiring } from "../combat/spinal";
+import { canReachToAttack, fighterMaxMove } from "../movement/fighter-move";
+import { bayCapacity, carrierCanRecover } from "../combat/carrier";
+import { checkManoeuvres, parseVectorOrder, resolveTurn, velocityMagnitude } from "../movement/vector";
+import { applyDamageAndThreshold } from "../combat/apply-damage";
+import { fireFighterGroupAtTarget, type FighterFireReport } from "../combat/fire-fighters";
+import { plotMovementPath, type MovementPath } from "../movement/path";
+import { usableThrust } from "../ship/systems";
+import { previewPointsPx } from "../movement/preview";
+import { drawMovementPreview, clearMovementPreview } from "./preview-overlay";
+import { novaTemplateSegments, templateCapsules, waveGunTemplateSegments, type TemplateSegment } from "../combat/spinal-template";
+import { parseFleet } from "../data/fleet-import";
+import { fireNeedleAtSystem, type NeedleReport } from "../combat/needle";
+import { resolveSalvoAtTarget, type SalvoReport } from "../combat/salvo";
+import { resolveDogfight, type DogfightReport } from "../combat/dogfight";
+import { previewTargeting, type TargetingRow } from "../combat/targeting";
+import { toggleArcPin, isArcPinned } from "./arc-overlay";
+import { resolveDamageControl, damageControlRepairs } from "../combat/damage-control";
+import { syncShipStatuses } from "../status";
+import {
+  nextPhaseAction,
+  pendingShips,
+  pendingActionLabels,
+  type TurnPhase,
+  type OwnedShipState,
+  type PendingShip
+} from "../round/turn-phase";
+import type { SystemRef } from "../ship/systems";
+import { requireRules } from "../rules-profile";
+
+// --- Pure report formatting (unit-tested) -----------------------------------
+
+/** Minimal HTML entity escape -- ship/token names are user-editable (XSS). */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** i18n key prefix for the chat report cards. */
+const REPORT = `${MODULE_ID}.report`;
+/** Prefix of every dialog string's `lang/en.json` key. */
+const DIALOG = `${MODULE_ID}.dialog`;
+
+/**
+ * Localizes a report string. When `game.i18n` is live it uses Foundry's
+ * `format`/`localize` (with `{placeholder}` interpolation); when it is absent
+ * (unit tests, early boot) it returns `fallback` -- which callers pass as the
+ * already-interpolated current English, so the pure builders behave identically
+ * without a running Foundry.
+ */
+
+export interface FireReportNames {
+  attacker: string;
+  target: string;
+}
+
+/** The shared middle+tail of a fire report: the damage line, threshold check, and
+ * destruction notice. `target` is already HTML-escaped. */
+function reportBodyLines(
+  report: { distance?: number; totalDamage: number; thresholdsCrossed: number[]; systemsKnockedOut: number; destroyed: boolean },
+  target: string
+): string[] {
+  const range =
+    report.distance === undefined
+      ? ""
+      : tr(`${REPORT}.rangePrefix`, `Range ${Math.round(report.distance)}mu &middot; `, { n: Math.round(report.distance) });
+  const lines = [
+    `<p>${range}${tr(`${REPORT}.damage`, `<strong>${report.totalDamage}</strong> damage.`, { n: report.totalDamage })}</p>`
+  ];
+  if (report.thresholdsCrossed.length > 0) {
+    lines.push(
+      `<p>${tr(
+        `${REPORT}.threshold`,
+        `Threshold check (row ${report.thresholdsCrossed.join(", ")}): ` +
+          `<strong>${report.systemsKnockedOut}</strong> system(s) knocked out.`,
+        { rows: report.thresholdsCrossed.join(", "), n: report.systemsKnockedOut }
+      )}</p>`
+    );
+  }
+  if (report.destroyed) {
+    lines.push(
+      `<p class="ft-destroyed">${tr(`${REPORT}.destroyed`, `<strong>${target} destroyed.</strong>`, { name: target })}</p>`
+    );
+  }
+  return lines;
+}
+
+/**
+ * Wraps a report's heading + body lines in the outcome-card container. Delegates
+ * to the engine's neutral `chat.card()` when the runtime services are present (so
+ * all rulesets share one card shape + stylesheet), falling back to the engine
+ * card's markup inline for the no-engine unit-test path -- the same live/fallback
+ * split `tr()` uses for i18n. The `ft-fire-report` class rides along so Full
+ * Thrust's own accent CSS still applies.
+ */
+function wrapReport(heading: string, bodyLines: string[]): string {
+  const card = api()?.chat?.card;
+  if (card) {
+    return card({ title: heading, lines: bodyLines, cssClass: "ft-fire-report" });
+  }
+  return `<div class="battleframe-card ft-fire-report"><h3 class="battleframe-card__title">${heading}</h3>${bodyLines.join("")}</div>`;
+}
+
+/** Builds the chat-card HTML summarising one ship's fire at a target. */
+export function buildFireReportHtml(report: FireReport, names: FireReportNames): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+  return wrapReport(`${attacker} &rarr; ${target}`, reportBodyLines(report, target));
+}
+
+/** Builds the chat-card HTML summarising a fighter group's attack on a ship. */
+export function buildFighterReportHtml(report: FighterFireReport, names: FireReportNames): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+
+  const pdsLine =
+    report.pdsKills > 0
+      ? [
+          `<p>${tr(`${REPORT}.pdsKills`, `Point defence shot down ${report.pdsKills} fighter(s).`, {
+            n: report.pdsKills
+          })}</p>`
+        ]
+      : [];
+
+  if (!report.fired) {
+    const reason = escapeHtml(report.reason ?? "unable");
+    return wrapReport(`${attacker} &rarr; ${target}`, [
+      ...pdsLine,
+      `<p>${tr(`${REPORT}.noAttack`, `No attack (${reason}).`, { reason })}</p>`
+    ]);
+  }
+  // Pilot quality and type change the dice, so the card says which applied.
+  const traits = [report.pilotQuality, report.fighterType]
+    .filter((trait): trait is string => !!trait && trait !== "standard")
+    .map((trait) => escapeHtml(trait))
+    .join(", ");
+  const traitLine = traits ? [`<p>${tr(`${REPORT}.fighterTraits`, `Group: ${traits}.`, { traits })}</p>`] : [];
+  return wrapReport(tr(`${REPORT}.fighterHeading`, `${attacker} (fighters) &rarr; ${target}`, { attacker, target }), [
+    ...traitLine,
+    ...pdsLine,
+    ...reportBodyLines(report, target)
+  ]);
+}
+
+/** Posts a report as a persistent chat card, attributed via Foundry's own speaker lookup. */
+export async function postReportCard(data: Record<string, unknown>): Promise<void> {
+  const chat = g().ChatMessage;
+  await chat?.create({ ...data, speaker: chat.getSpeaker?.() });
+}
+
+/** Builds the end-of-turn card naming fighter groups out of fuel, or lost. */
+export function buildEnduranceReportHtml(results: readonly EnduranceSweepResult[]): string {
+  const lines = results.map((result) => {
+    const name = escapeHtml(result.name);
+    return result.status === "lost"
+      ? `<p>${tr(`${REPORT}.fighterLost`, `${name} ran out of fuel and is lost.`, { name })}</p>`
+      : `<p>${tr(`${REPORT}.fighterMustReturn`, `${name} is out of endurance and must return to a carrier (${result.turns} turn(s) dry).`, { name, turns: result.turns })}</p>`;
+  });
+  return wrapReport(tr(`${REPORT}.fighterEnduranceHeading`, "Fighter endurance"), lines);
+}
+
+/** Builds the chat-card HTML for a needle-beam strike. */
+export function buildNeedleReportHtml(report: NeedleReport, names: FireReportNames): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+  const system = escapeHtml(report.systemType);
+
+  const heading = tr(`${REPORT}.needleHeading`, `${attacker} needle &rarr; ${target}`, { attacker, target });
+  if (!report.fired) {
+    const reason = escapeHtml(report.reason ?? "unable");
+    return wrapReport(heading, [`<p>${tr(`${REPORT}.noStrike`, `No strike (${reason}).`, { reason })}</p>`]);
+  }
+  const body = report.hit
+    ? `<p>${tr(`${REPORT}.needleHit`, `Needle beam knocked out the target's <strong>${system}</strong>.`, { system })}</p>`
+    : `<p>${tr(`${REPORT}.needleMiss`, `Needle beam missed the target's ${system}.`, { system })}</p>`;
+  return wrapReport(heading, [body]);
+}
+
+/** Builds the chat-card HTML for a salvo missile attack. */
+export function buildSalvoReportHtml(report: SalvoReport, names: FireReportNames): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+  const heading = tr(`${REPORT}.salvoHeading`, `${attacker} salvo &rarr; ${target}`, { attacker, target });
+  if (!report.fired) {
+    const reason = escapeHtml(report.reason ?? "unable");
+    return wrapReport(heading, [`<p>${tr(`${REPORT}.noLaunch`, `No launch (${reason}).`, { reason })}</p>`]);
+  }
+  const intro = `<p>${tr(
+    `${REPORT}.salvoIntro`,
+    `${report.onTarget} on target, ${report.intercepted} intercepted, ` + `<strong>${report.survivors}</strong> hit.`,
+    { onTarget: report.onTarget, intercepted: report.intercepted, survivors: report.survivors }
+  )}</p>`;
+  return wrapReport(heading, [intro, ...reportBodyLines(report, target)]);
+}
+
+/** Builds the chat-card HTML for a dogfight (fighter vs fighter). */
+export function buildDogfightReportHtml(report: DogfightReport, names: FireReportNames): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+  if (!report.fired) {
+    const reason = escapeHtml(report.reason ?? "unable");
+    return wrapReport(`${attacker} &times; ${target}`, [
+      `<p>${tr(`${REPORT}.noDogfight`, `No dogfight (${reason}).`, { reason })}</p>`
+    ]);
+  }
+  const lines = [
+    `<p>${tr(`${REPORT}.dogfightAttackerKills`, `${attacker} shot down <strong>${report.attackerKills}</strong> fighter(s).`, {
+      attacker,
+      n: report.attackerKills
+    })}</p>`,
+    report.defenderReturned
+    expect(html).toContain("RNS Lion");
+    expect(html).toContain("Enemy DD");
+    expect(html).toContain("Enemy CA");
+    expect(html).toContain("2 FCS");
+    expect(html.toLowerCase()).toContain("destroyed");
+    expect(html.toLowerCase()).toContain("unassigned");
+  });
+
+  it("reports a no-FCS refusal", () => {
+    const refused: FireShipSplitReport = { fcsCount: 0, perTarget: [], unassigned: [], refused: "no-fcs" };
+    const html = buildSplitFireReportHtml(refused, "A");
+    expect(html.toLowerCase()).toContain("fire control");
+  });
+
+  it("escapes target names", () => {
+    const evil: FireShipSplitReport = {
+      fcsCount: 1,
+      perTarget: [{ targetId: "x", targetName: "<img src=x>", distance: 5, bearing: 0, totalDamage: 1, shots: [], destroyed: false, thresholdsCrossed: [], systemsKnockedOut: 0 }],
+      unassigned: []
+    };
+    const html = buildSplitFireReportHtml(evil, "A");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+});
+
+describe("buildMissileReportHtml", () => {
+  const base = { attacked: true, warhead: "normal" as const, intercepted: false, totalDamage: 7, destroyed: false, thresholdsCrossed: [] as number[], systemsKnockedOut: 0 };
+
+  it("summarises a warhead strike with damage", () => {
+    const html = buildMissileReportHtml(base, "Enemy DD");
+    expect(html).toContain("Enemy DD");
+    expect(html).toContain("7");
+    expect(html.toLowerCase()).toContain("normal");
+  });
+
+  it("notes a point-defence interception", () => {
+    const html = buildMissileReportHtml({ ...base, attacked: false, intercepted: true }, "T");
+    expect(html.toLowerCase()).toContain("point defence");
+  });
+
+  it("notes no-strike when the missile did not attack", () => {
+    const html = buildMissileReportHtml({ ...base, attacked: false, reason: "out-of-range" }, "T");
+    expect(html.toLowerCase()).toContain("no strike");
+  });
+
+  it("escapes the target name", () => {
+    const html = buildMissileReportHtml(base, "<b>x</b>");
+    expect(html).not.toContain("<b>x");
+    expect(html).toContain("&lt;b&gt;");
+  });
+});
+
+describe("buildSpinalReportHtml", () => {
+  it("summarises a Wave Gun hit with damage + threshold", () => {
+    const html = buildSpinalReportHtml(
+      { weapon: "Wave Gun", distance: 10, totalDamage: 14, thresholdsCrossed: [1], systemsKnockedOut: 2, destroyed: false },
+      "Enemy CA"
+    );
+    expect(html).toContain("Wave Gun");
+    expect(html).toContain("Enemy CA");
+    expect(html).toContain("14");
+    expect(html.toLowerCase()).toContain("threshold");
+  });
+
+  it("reports out of range", () => {
+    const html = buildSpinalReportHtml(
+      { weapon: "Wave Gun", outOfRange: true, distance: 99, totalDamage: 0, thresholdsCrossed: [], systemsKnockedOut: 0, destroyed: false },
+      "T"
+    );
+    expect(html.toLowerCase()).toContain("out of range");
+  });
+
+  it("escapes the target name and notes destruction", () => {
+    const html = buildSpinalReportHtml(
+      { weapon: "Nova Cannon", distance: 5, totalDamage: 30, thresholdsCrossed: [], systemsKnockedOut: 0, destroyed: true },
+      "<i>x</i>"
+    );
+    expect(html).not.toContain("<i>x");
+    expect(html.toLowerCase()).toContain("destroyed");
+  });
+aft-fire.test.ts
+apply-damage.test.ts
+arc-overlay.test.ts
+arcs.test.ts
+beam.test.ts
+carrier.test.ts
+damage-control.test.ts
+design.test.ts
+dogfight.test.ts
+done-firing-hud.test.ts
+done-firing.test.ts
+fcs-allocation.test.ts
+fighter-data.test.ts
+fighter-move.test.ts
+fighters.test.ts
+fighter-types.test.ts
+fire-fighters-pds.test.ts
+fire-fighters.test.ts
+fire-phase-status.test.ts
+fire-session.test.ts
+fire-ship-split.test.ts
+fire-ship.test.ts
+fire.test.ts
+fleet-book.test.ts
+fleet-import.test.ts
+hardening.test.ts
+helpers
+how-to-play.test.ts
+hull-grade-missing.test.ts
+hull-grade-sheet.test.ts
+hull.test.ts
+kravak.test.ts
+launcher-arc.test.ts
+localized-cards.test.ts
+localized-dialogs.test.ts
+localized-toasts.test.ts
+lost-group-bay-stays-empty.test.ts
+main.test.ts
+missile-intercept.test.ts
+missile-path.test.ts
+missile-phase.test.ts
+missile.test.ts
+missile-warheads.test.ts
+needle-salvo-fire-gate.test.ts
+needle.test.ts
+optional-wiring.test.ts
+orders.test.ts
+ordnance.test.ts
+ownership.test.ts
+ownership-warning-escape.test.ts
+path.test.ts
+penetrating-and-vector.test.ts
+phalon.test.ts
+pilot.test.ts
+preview.test.ts
+recovery-and-variable-hull.test.ts
+round-control.test.ts
+rules-in-comments.test.ts
+rules-profile.test.ts
+rules-strip-residue.test.ts
+salvo.test.ts
+savasku.test.ts
+scene-tool-order.test.ts
+ship-actions.test.ts
+ship-damage.test.ts
+ship-data.test.ts
+ship-sheet-armour.test.ts
+ship-sheet-hull.test.ts
+ship-sheet-systems.test.ts
+ship-sheet-weapons.test.ts
+ship-state.test.ts
+spinal-fire-gate.test.ts
+spinal-template.test.ts
+spinal.test.ts
+starfield-scenes.test.ts
+status.test.ts
+systems.test.ts
+targeting.test.ts
+threshold.test.ts
+token-defaults.test.ts
+token-hud-actions.test.ts
+turn-phase.test.ts
+variable-hull.test.ts
+vector.test.ts
+weapon-edit.test.ts
+weapon-icons.test.ts
+weapons.test.ts
+
+exec
+/usr/bin/zsh -lc "rg -n \"buildMissileReportHtml|advanceMissilesCore|intercepted|struck|survivors\" packages/battleframe-full-thrust/src/ui/round-control.ts packages/battleframe-full-thrust/tests/round-control.test.ts packages/battleframe-full-thrust/tests/missile-intercept.test.ts && sed -n '270,370p' packages/battleframe-full-thrust/src/ui/round-control.ts && sed -n '800,920p' packages/battleframe-full-thrust/src/ui/round-control.ts && cat packages/battleframe-full-thrust/tests/missile-intercept.test.ts" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 317ms:
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:2:import { buildMissileReportHtml, missileSurvives } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:5:describe("intercepted missiles", () => {
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:10:      intercepted: true,
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:17:    const html = buildMissileReportHtml(report, "Target");
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:22:  it("removes intercepted missiles and keeps missiles that found no target", () => {
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:23:    expect(missileSurvives({ attacked: false, intercepted: true }, false)).toBe(false);
+packages/battleframe-full-thrust/tests/missile-intercept.test.ts:24:    expect(missileSurvives({ attacked: false, intercepted: false }, false)).toBe(true);
+packages/battleframe-full-thrust/tests/round-control.test.ts:18:import { buildSplitFireReportHtml, buildMissileReportHtml, buildSpinalReportHtml, movementWaypoints } from "../src/ui/round-control";
+packages/battleframe-full-thrust/tests/round-control.test.ts:246:describe("buildMissileReportHtml", () => {
+packages/battleframe-full-thrust/tests/round-control.test.ts:247:  const base = { attacked: true, warhead: "normal" as const, intercepted: false, totalDamage: 7, destroyed: false, thresholdsCrossed: [] as number[], systemsKnockedOut: 0 };
+packages/battleframe-full-thrust/tests/round-control.test.ts:250:    const html = buildMissileReportHtml(base, "Enemy DD");
+packages/battleframe-full-thrust/tests/round-control.test.ts:257:    const html = buildMissileReportHtml({ ...base, attacked: false, intercepted: true }, "T");
+packages/battleframe-full-thrust/tests/round-control.test.ts:262:    const html = buildMissileReportHtml({ ...base, attacked: false, reason: "out-of-range" }, "T");
+packages/battleframe-full-thrust/tests/round-control.test.ts:267:    const html = buildMissileReportHtml(base, "<b>x</b>");
+packages/battleframe-full-thrust/src/ui/round-control.ts:239:    `${report.onTarget} on target, ${report.intercepted} intercepted, ` + `<strong>${report.survivors}</strong> hit.`,
+packages/battleframe-full-thrust/src/ui/round-control.ts:240:    { onTarget: report.onTarget, intercepted: report.intercepted, survivors: report.survivors }
+packages/battleframe-full-thrust/src/ui/round-control.ts:337:export function buildMissileReportHtml(report: MissileAttackReport, targetName: string): string {
+packages/battleframe-full-thrust/src/ui/round-control.ts:340:  if (report.intercepted) {
+packages/battleframe-full-thrust/src/ui/round-control.ts:342:      `<p>${tr(`${REPORT}.missileIntercepted`, `Point defence destroyed the missile before it struck.`)}</p>`
+packages/battleframe-full-thrust/src/ui/round-control.ts:378:  report: Pick<MissileAttackReport, "attacked" | "intercepted"> | undefined,
+packages/battleframe-full-thrust/src/ui/round-control.ts:381:  return !expired && (!report || (!report.attacked && !report.intercepted));
+packages/battleframe-full-thrust/src/ui/round-control.ts:1058: * arc), and remove missiles that struck or burned out (multi-turn life).
+packages/battleframe-full-thrust/src/ui/round-control.ts:1069:  await advanceMissilesCore();
+packages/battleframe-full-thrust/src/ui/round-control.ts:1073:async function advanceMissilesCore(): Promise<void> {
+packages/battleframe-full-thrust/src/ui/round-control.ts:1089:  const survivors: ActiveMissile[] = [];
+packages/battleframe-full-thrust/src/ui/round-control.ts:1113:          content: buildMissileReportHtml(report, best.token?.name ?? "Target")
+packages/battleframe-full-thrust/src/ui/round-control.ts:1120:      survivors.push(moved);
+packages/battleframe-full-thrust/src/ui/round-control.ts:1121:    } else if (!report?.attacked && !report?.intercepted && expired) {
+packages/battleframe-full-thrust/src/ui/round-control.ts:1126:  await saveMissiles(survivors);
+packages/battleframe-full-thrust/src/ui/round-control.ts:1987:    await advanceMissilesCore();
+/**
+ * Builds the pre-fire targeting card: one line per weapon showing whether it
+ * bears and what it would do at this range, so a player sees their reach BEFORE
+ * committing to fire (roadmap P1 #11). Rows come from the pure `previewTargeting`.
+ */
+export function buildTargetingReportHtml(
+  rows: readonly TargetingRow[],
+  names: FireReportNames,
+  distanceMu: number
+): string {
+  const attacker = escapeHtml(names.attacker);
+  const target = escapeHtml(names.target);
+  const heading = tr(`${REPORT}.targetingHeading`, `${attacker} &rarr; ${target} (targeting)`, { attacker, target });
+  const range = `<p>${tr(`${REPORT}.targetingRange`, `Range <strong>${Math.round(distanceMu)}mu</strong>.`, {
+    n: Math.round(distanceMu)
+  })}</p>`;
+
+  const bearing = rows.filter((r) => r.status === "will-fire");
+  if (bearing.length === 0) {
+    return wrapReport(heading, [range, `<p><em>${tr(`${REPORT}.noWeaponBears`, `No weapon bears on the target.`)}</em></p>`]);
+  }
+
+  const items = rows
+    .map((r) => {
+      const label = `${escapeHtml(r.kind)}${r.kind === "beam" && r.dice ? "" : ""}`;
+      const cls = r.status === "will-fire" ? "ft-bears" : "ft-no-bear";
+      return `<li class="${cls}">${label}: ${escapeHtml(r.effect)}</li>`;
+    })
+    .join("");
+  return wrapReport(heading, [range, `<ul class="ft-targeting">${items}</ul>`]);
+}
+
+/**
+ * Builds the multi-FCS split-fire card (roadmap P2 #18): one block per engaged
+ * target (its range + damage + threshold/destruction), the FCS count, and a note
+ * of any weapons that could not be assigned (every slot committed elsewhere).
+ * Rows come from the pure `fireShipSplit` orchestrator.
+ */
+export function buildSplitFireReportHtml(report: FireShipSplitReport, attackerName: string): string {
+  const attacker = escapeHtml(attackerName);
+  if (report.refused === "no-fcs") {
+    return wrapReport(tr(`${REPORT}.splitHeadingRefused`, `${attacker} split fire`, { attacker }), [
+      `<p>${tr(`${REPORT}.noFireControl`, `No fire control (cannot fire).`)}</p>`
+    ]);
+  }
+  const blocks: string[] = [];
+  if (report.perTarget.length === 0) {
+    blocks.push(`<p><em>${tr(`${REPORT}.noTargetToEngage`, `No target in arc/range to engage.`)}</em></p>`);
+  }
+  for (const t of report.perTarget) {
+    const name = escapeHtml(t.targetName ?? "Target");
+    blocks.push(`<p>&rarr; <strong>${name}</strong></p>`);
+    blocks.push(...reportBodyLines(t, name));
+  }
+  if (report.unassigned.length > 0) {
+    blocks.push(
+      `<p class="ft-unassigned">${tr(
+        `${REPORT}.unassigned`,
+        `${report.unassigned.length} weapon(s) unassigned (no free FCS / out of arc).`,
+        { n: report.unassigned.length }
+      )}</p>`
+    );
+  }
+  return wrapReport(tr(`${REPORT}.splitHeading`, `${attacker} splits fire (${report.fcsCount} FCS)`, { attacker, n: report.fcsCount }), blocks);
+}
+
+/** Builds the chat card for an independent missile's strike on a ship (#15). */
+export function buildMissileReportHtml(report: MissileAttackReport, targetName: string): string {
+  const target = escapeHtml(targetName);
+  const head = tr(`${REPORT}.missileHeading`, `Missile &rarr; ${target}`, { target });
+  if (report.intercepted) {
+    return wrapReport(head, [
+      `<p>${tr(`${REPORT}.missileIntercepted`, `Point defence destroyed the missile before it struck.`)}</p>`
+    ]);
+  }
+  if (!report.attacked) {
+    const reason = escapeHtml(report.reason ?? "no target");
+    return wrapReport(head, [`<p>${tr(`${REPORT}.noStrike`, `No strike (${reason}).`, { reason })}</p>`]);
+  }
+  const warhead = escapeHtml(report.warhead);
+  const lines = [
+    `<p>${tr(`${REPORT}.missileWarhead`, `${warhead} warhead: <strong>${report.totalDamage}</strong> damage.`, {
+      warhead,
+      n: report.totalDamage
+    })}</p>`
+  ];
+  if (report.nominatedSystemKnockedOut) {
+    lines.push(`<p>${tr(`${REPORT}.nominatedKnockedOut`, `The nominated system was knocked out.`)}</p>`);
+  }
+  if (report.thresholdsCrossed.length > 0) {
+    lines.push(
+      `<p>${tr(
+        `${REPORT}.threshold`,
+        `Threshold check (row ${report.thresholdsCrossed.join(", ")}): <strong>${report.systemsKnockedOut}</strong> system(s) knocked out.`,
+        { rows: report.thresholdsCrossed.join(", "), n: report.systemsKnockedOut }
+      )}</p>`
+    );
+  }
+  if (report.destroyed) {
+    lines.push(
+      `<p class="ft-destroyed">${tr(`${REPORT}.destroyed`, `<strong>${target} destroyed.</strong>`, { name: target })}</p>`
+ */
+export function mayShowDoneFiring(token: any): boolean {
+  if (!isGM() || !token?.id || !firePhaseActive()) {
+    return false;
+  }
+  const order = activeFireOrder();
+  return order !== undefined && canShipFire(order, shipSideOf(token), token.id);
+}
+
+/** Needle-tool action: snipe one nominated system on the targeted ship. */
+export async function needleAction(): Promise<void> {
+  if (!isGM()) {
+    notify("warn", "gmResolvesFire", `only the GM resolves fire`);
+    return;
+  }
+  const services = api();
+  if (!services) {
+    notify("error", "noServices", `the battleframe services were not found`);
+    return;
+  }
+  const attackerToken = controlledToken();
+  const targetToken = targetedToken();
+  if (!attackerToken || !targetToken) {
+    return;
+  }
+  const target = toFiringShip(targetToken);
+  if (!target || !attackerToken.actor) {
+    notify("warn", "bothNeedShips", `both tokens need a ship actor`);
+    return;
+  }
+  if (!mayFireNow(attackerToken)) {
+    return;
+  }
+
+  // Nominate which system to snipe.
+  const dialog = g().foundry?.applications?.api?.DialogV2;
+  let systemType: SystemRef["type"] = "fcs";
+  if (dialog?.prompt) {
+    const options = ["fcs", "drive", "screen", "pds", "weapon"]
+      .map((t) => `<option value="${t}">${tr(`${DIALOG}.system.${t}`, t)}</option>`)
+      .join("");
+    const value = (await dialog.prompt({
+      window: { title: tr(`${DIALOG}.needleTitle`, "Full Thrust: Needle Beam -- target system") },
+      content: `<p>${tr(`${DIALOG}.needleSystem`, "System to snipe:")}</p><select name="system">${options}</select>`,
+      ok: {
+        label: tr(`${DIALOG}.needleOk`, "Fire"),
+        callback: (_event: unknown, button: any) => button?.form?.elements?.system?.value ?? "fcs"
+      }
+    })) as string;
+    systemType = (value as SystemRef["type"]) ?? "fcs";
+  }
+
+  const report = await fireNeedleAtSystem({
+    attacker: { token: attackerToken, system: attackerToken.actor.system },
+    target,
+    systemType,
+    context: { measure: services.measure, facing: services.facing, dice: services.dice }
+  });
+  const html = buildNeedleReportHtml(report, {
+    attacker: attackerToken?.name ?? "Attacker",
+    target: targetToken?.name ?? "Target"
+  });
+  await postReportCard({ content: html });
+}
+
+/** Salvo-tool action: launch a salvo at the targeted ship. */
+export async function salvoAction(): Promise<void> {
+  if (!isGM()) {
+    notify("warn", "gmResolvesFire", `only the GM resolves fire`);
+    return;
+  }
+  const services = api();
+  if (!services) {
+    notify("error", "noServices", `the battleframe services were not found`);
+    return;
+  }
+  const attackerToken = controlledToken();
+  const targetToken = targetedToken();
+  if (!attackerToken || !targetToken) {
+    return;
+  }
+  const target = toFiringShip(targetToken);
+  if (!target || !attackerToken.actor) {
+    notify("warn", "bothNeedShips", `both tokens need a ship actor`);
+    return;
+  }
+  if (!mayFireNow(attackerToken)) {
+    return;
+  }
+
+  const report = await resolveSalvoAtTarget({
+    attacker: {
+      token: attackerToken,
+      system: attackerToken.actor.system,
+      update: (data: Record<string, unknown>) => attackerToken.actor.update(data)
+    },
+    target,
+    context: { measure: services.measure, facing: services.facing, dice: services.dice }
+  });
+  const html = buildSalvoReportHtml(report, {
+    attacker: attackerToken?.name ?? "Attacker",
+    target: targetToken?.name ?? "Target"
+  });
+  await postReportCard({ content: html });
+}
+
+/**
+ * Targeting-tool action: preview which of the controlled ship's weapons bear on
+ * the targeted ship, and their effect at this range, WITHOUT firing (roadmap P1
+ * #11). Available to players (it only reads their own ship's reach); the card is
+ * whispered to the acting user so it does not clutter the shared log.
+ */
+export async function checkTargetingAction(): Promise<void> {
+  const services = api();
+  if (!services) {
+    notify("error", "noServices", `the battleframe services were not found`);
+    return;
+  }
+  const attackerToken = controlledToken();
+  const targetToken = targetedToken();
+  if (!attackerToken || !targetToken) {
+import { describe, expect, it } from "vitest";
+import { buildMissileReportHtml, missileSurvives } from "../src/ui/round-control";
+import type { MissileAttackReport } from "../src/combat/missile";
+
+describe("intercepted missiles", () => {
+  it("reports point defence interception before the no-strike outcome", () => {
+    const report: MissileAttackReport = {
+      attacked: false,
+      warhead: "normal",
+      intercepted: true,
+      totalDamage: 0,
+      destroyed: false,
+      thresholdsCrossed: [],
+      systemsKnockedOut: 0
+    };
+
+    const html = buildMissileReportHtml(report, "Target");
+    expect(html.toLowerCase()).toContain("point defence destroyed the missile");
+    expect(html.toLowerCase()).not.toContain("no strike");
+  });
+
+  it("removes intercepted missiles and keeps missiles that found no target", () => {
+    expect(missileSurvives({ attacked: false, intercepted: true }, false)).toBe(false);
+    expect(missileSurvives({ attacked: false, intercepted: false }, false)).toBe(true);
+  });
+});
+
+turn interrupted
+tokens used
+7,699

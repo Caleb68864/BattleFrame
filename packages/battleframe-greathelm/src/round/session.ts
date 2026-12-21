@@ -343,7 +343,15 @@ export function createRoundSession(
         ])
   );
 
-  let turnPointer = restore?.turnPointer ?? 0;
+  // A malformed saved pointer (NaN, negative, fractional, a string) must degrade to 0,
+  // never leave the round with no active player.
+  const savedPointer = restore?.turnPointer;
+  let turnPointer =
+    typeof savedPointer === "number" && Number.isInteger(savedPointer) && savedPointer >= 0
+      ? playerIds.length > 0
+        ? savedPointer % playerIds.length
+        : 0
+      : 0;
   let complete = restore?.complete ?? false;
   let outcomes: Map<string, CourageTestOutcome> | undefined;
 

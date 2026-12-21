@@ -1,0 +1,350 @@
+2026-12-14T18:07:15.067199Z ERROR codex_models_manager::manager: failed to load models cache: EOF while parsing a value at line 1 column 0
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/BattleFrame-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c469-7640-8084-191478c8d92e
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the BattleFrame repo (a TypeScript Foundry VTT
+monorepo, npm workspaces, vitest) at the current working directory. You run unattended: nobody answers
+questions. When ambiguous, choose the smaller, safer reading, record the choice in your report, continue.
+
+## Hard limits
+- Other agents work in this same directory on other specs that own other files. Edit only the paths under
+  "Allowed files", plus your own report `project/specs/reports/NN.md`. Never touch any other file.
+- Do NOT invent game-rules text, numbers or tables. Fix the defect only; change no behaviour beyond what the spec says.
+- No network, no package installs, no git commands that write.
+- Never weaken, skip or delete an existing test. If an existing test pins the buggy behaviour, update that
+  one assertion to the correct behaviour and say so in the report.
+- Every fix needs a new test that FAILS on the old code. Prove it: write the test first, run it, confirm it
+  fails for the stated reason, then fix.
+- No live Foundry exists. Mocked tests are mocked evidence; say so in the report.
+
+## Running tests
+Focused: `npx vitest run <paths>`. Typecheck: `npx tsc --noEmit` (must stay clean). Before finishing run
+`npx vitest run` once (full) and make sure only your changes affect results.
+
+## Report
+Write `project/specs/reports/NN.md` with sections `## Result` (first word: done / partial / failed),
+`## Changes`, `## Decisions`, `## Not verified`.
+
+---
+
+
+---
+
+# Spec 03 - Salvo and needle launchers: pick one that bears
+Depends: none
+Verify: packages/battleframe-full-thrust/tests
+
+## Goal
+`src/combat/salvo.ts` (~line 62, `findIndex(kind === "salvo" && !destroyed && !spent)`) and `src/combat/needle.ts`
+(~line 52, `find(kind === "needle" && !destroyed)`) take the first usable launcher and arc-check only it. With two
+salvo launchers, first arc `["A"]`, second `["F"]`, and a target dead ahead, the result is `out-of-arc` though the
+second launcher bears. Choose the first usable launcher whose arc covers the target, using the arc test the files
+already use. If none bears, return the same `out-of-arc` result as today. Do not change other behaviour.
+
+## Tests (new `tests/launcher-arc.test.ts`)
+Salvo and needle: first launcher cannot bear, second can -> fires the second (and marks the right one spent).
+Both cannot bear -> `out-of-arc`. Only launcher bears -> unchanged. The first case fails on old code.
+
+## Allowed files
+- packages/battleframe-full-thrust/src/combat/salvo.ts
+- packages/battleframe-full-thrust/src/combat/needle.ts
+- packages/battleframe-full-thrust/tests/launcher-arc.test.ts (new)
+- project/specs/reports/03.md
+
+codex
+I’ll inspect the two launcher implementations and nearby test patterns, then add the failing regression cases before changing code. I’ll keep edits within the allowed files and report the test evidence.
+exec
+/usr/bin/zsh -lc "sed -n '1,240p' packages/battleframe-full-thrust/src/combat/salvo.ts && sed -n '1,220p' packages/battleframe-full-thrust/src/combat/needle.ts && ls packages/battleframe-full-thrust/tests" in /home/caleb/Projects/BattleFrame-wt-1214
+ succeeded in 117ms:
+/**
+ * Salvo missile resolution: a launcher throws a salvo of 6 one-turn missiles at a
+ * target; the attacker rolls how many reach it, the target's point defence
+ * intercepts some, and each survivor rolls a damage die. Screens do NOT reduce
+ * salvo missiles; armour DOES absorb them (handled by the shared armour→hull
+ * path). Engine services injected.
+ *
+ * SIMPLIFICATION: the full rules place a point-of-aim counter and resolve after
+ * movement (the salvo can miss if the target moves away). This resolves directly
+ * against a chosen target within range -- the combat resolution is faithful; the
+ * point-of-aim/movement-prediction step is deferred.
+ *
+ * Sources: Fleet Book 1 "Salvo Missile Systems".
+ */
+
+import { type FireArc } from "../constants";
+import { salvoIntercepted, salvoSurvivors, salvoDamage } from "./ordnance";
+import { weaponBearsOn } from "./arcs";
+import { remainingPds } from "../ship/systems";
+import { applyDamageAndThreshold } from "./apply-damage";
+import type { ShipActorLike } from "../data/ship-state";
+import { requireRules } from "../rules-profile";
+
+export interface SalvoContext {
+  measure: { between: (a: unknown, b: unknown, mode?: string) => { distance: number } };
+  facing: { bearingOf: (observer: unknown, target: unknown) => number };
+  dice: { rollPool: (count: number, dieSize: number, options?: unknown) => Promise<number[]> };
+}
+
+export interface SalvoParams {
+  attacker: {
+    token: unknown;
+    system?: { weapons?: Array<{ kind: string; arcs?: FireArc[]; destroyed?: boolean; spent?: boolean }> };
+    update?: (data: Record<string, unknown>) => Promise<unknown>;
+  };
+  target: ShipActorLike & { token: unknown; system?: Record<string, any> };
+  context: SalvoContext;
+}
+
+export interface SalvoReport {
+  fired: boolean;
+  reason?: "no-salvo" | "out-of-range" | "out-of-arc";
+  onTarget: number;
+  intercepted: number;
+  survivors: number;
+  totalDamage: number;
+  destroyed: boolean;
+  thresholdsCrossed: number[];
+  systemsKnockedOut: number;
+  /** Weapons index of the launcher that fired (to mark spent). */
+  spentIndex?: number;
+}
+
+export async function resolveSalvoAtTarget(params: SalvoParams): Promise<SalvoReport> {
+  const { attacker, target, context } = params;
+  const idle: Omit<SalvoReport, "reason"> = {
+    fired: false, onTarget: 0, intercepted: 0, survivors: 0,
+    totalDamage: 0, destroyed: false, thresholdsCrossed: [], systemsKnockedOut: 0
+  };
+
+  const weapons = attacker.system?.weapons ?? [];
+  const usableIndices = weapons
+    .map((w, index) => ({ weapon: w, index }))
+    .filter(({ weapon }) => weapon.kind === "salvo" && !weapon.destroyed && !weapon.spent);
+  if (usableIndices.length === 0) {
+    return { ...idle, reason: "no-salvo" };
+  }
+
+  const distance = context.measure.between(attacker.token, target.token, "centre-to-centre").distance;
+  if (!Number.isFinite(distance) || distance > requireRules().salvoRangeMu) {
+    return { ...idle, reason: "out-of-range" };
+  }
+  const bearing = context.facing.bearingOf(attacker.token, target.token);
+  const launcher = usableIndices.find(({ weapon }) => weaponBearsOn(weapon.arcs ?? [], bearing));
+  if (!launcher) {
+    return { ...idle, reason: "out-of-arc" };
+  }
+  const { index } = launcher;
+
+  // Missiles that reach the target (N dice of the salvo of 6).
+  const [onTargetDie] = await context.dice.rollPool(1, requireRules().dieSize);
+  const onTarget = onTargetDie ?? 0;
+
+  // Point defence intercepts.
+  const pds = remainingPds(target.system ?? {});
+  const pdsFaces = pds > 0 ? await context.dice.rollPool(pds, requireRules().dieSize) : [];
+  const intercepted = salvoIntercepted(pdsFaces);
+  const survivors = salvoSurvivors(onTarget, intercepted);
+
+  // Each surviving missile rolls a damage die; screens do not reduce; armour does.
+  const damageFaces = survivors > 0 ? await context.dice.rollPool(survivors, requireRules().dieSize) : [];
+  const damage = salvoDamage(damageFaces);
+
+  const outcome = await applyDamageAndThreshold(target, damage, context.dice);
+
+  // The launcher is spent (one salvo; SMR-style one-shot).
+  if (typeof attacker.update === "function") {
+    const updated = weapons.map((w, i) => (i === index ? { ...w, spent: true } : { ...w }));
+    await attacker.update({ "system.weapons": updated });
+  }
+
+  return {
+    fired: true,
+    onTarget,
+    intercepted,
+    survivors,
+    totalDamage: damage,
+    destroyed: outcome.destroyed,
+    thresholdsCrossed: outcome.thresholdsCrossed,
+    systemsKnockedOut: outcome.systemsKnockedOut,
+    spentIndex: index
+  };
+}
+/**
+ * Needle-beam strike: a precision shot that knocks out ONE nominated enemy
+ * system on the world's face, ignoring screens and armour (it does no hull damage). Unlike
+ * ordinary weapons this targets a specific system, so it is its own orchestrator
+ * rather than part of the pooled fire. Engine services injected.
+ *
+ * Sources: FT2 "Needle Beams".
+ */
+
+import { needleInRange, needleHit } from "./ordnance";
+import { weaponBearsOn } from "./arcs";
+import { enumerateSurvivingSystems, applySystemKnockouts, type SystemRef } from "../ship/systems";
+import { syncShipStatuses } from "../status";
+import type { ShipActorLike } from "../data/ship-state";
+import type { FireArc } from "../constants";
+import { requireRules } from "../rules-profile";
+
+export interface NeedleContext {
+  measure: { between: (a: unknown, b: unknown, mode?: string) => { distance: number } };
+  facing: { bearingOf: (observer: unknown, target: unknown) => number };
+  dice: { rollPool: (count: number, dieSize: number, options?: unknown) => Promise<number[]> };
+}
+
+export interface NeedleParams {
+  attacker: { token: unknown; system?: { weapons?: Array<{ kind: string; arcs?: FireArc[]; destroyed?: boolean }> } };
+  target: ShipActorLike & { token: unknown; system?: Record<string, any> };
+  /** Which kind of system to snipe. */
+  systemType: SystemRef["type"];
+  context: NeedleContext;
+}
+
+export interface NeedleReport {
+  fired: boolean;
+  hit: boolean;
+  reason?: "no-needle" | "out-of-range" | "out-of-arc" | "no-such-system";
+  systemType: SystemRef["type"];
+}
+
+export async function fireNeedleAtSystem(params: NeedleParams): Promise<NeedleReport> {
+  const { attacker, target, systemType, context } = params;
+  const idle = { fired: false, hit: false, systemType };
+
+  // A working needle mount that can bear on the target.
+  const needles = (attacker.system?.weapons ?? []).filter((w) => w.kind === "needle" && !w.destroyed);
+  if (needles.length === 0) {
+    return { ...idle, reason: "no-needle" };
+  }
+
+  const distance = context.measure.between(attacker.token, target.token, "centre-to-centre").distance;
+  if (!needleInRange(distance)) {
+    return { ...idle, reason: "out-of-range" };
+  }
+
+  const bearing = context.facing.bearingOf(attacker.token, target.token);
+  const needle = needles.find((weapon) => weaponBearsOn(weapon.arcs ?? [], bearing));
+  if (!needle) {
+    return { ...idle, reason: "out-of-arc" };
+  }
+
+  // Find a surviving system of the nominated type to aim at.
+  const ref = enumerateSurvivingSystems(target.system ?? {}).find((r) => r.type === systemType);
+  if (!ref) {
+    return { ...idle, reason: "no-such-system" };
+  }
+
+  const [face] = await context.dice.rollPool(1, requireRules().dieSize, {
+    flavor: `needle beam vs ${systemType}`
+  });
+  const hit = face !== undefined && needleHit(face);
+
+  if (hit) {
+    await target.update(applySystemKnockouts(target.system ?? {}, [ref]));
+    await syncShipStatuses(target);
+  }
+
+  return { fired: true, hit, systemType };
+}
+aft-fire.test.ts
+apply-damage.test.ts
+arc-overlay.test.ts
+arcs.test.ts
+beam.test.ts
+carrier.test.ts
+damage-control.test.ts
+design.test.ts
+dogfight.test.ts
+done-firing-hud.test.ts
+done-firing.test.ts
+fcs-allocation.test.ts
+fighter-data.test.ts
+fighter-move.test.ts
+fighters.test.ts
+fighter-types.test.ts
+fire-fighters-pds.test.ts
+fire-fighters.test.ts
+fire-phase-status.test.ts
+fire-session.test.ts
+fire-ship-split.test.ts
+fire-ship.test.ts
+fire.test.ts
+fleet-book.test.ts
+fleet-import.test.ts
+hardening.test.ts
+helpers
+how-to-play.test.ts
+hull-grade-missing.test.ts
+hull-grade-sheet.test.ts
+hull.test.ts
+kravak.test.ts
+launcher-arc.test.ts
+localized-cards.test.ts
+localized-dialogs.test.ts
+localized-toasts.test.ts
+lost-group-bay-stays-empty.test.ts
+main.test.ts
+missile-intercept.test.ts
+missile-path.test.ts
+missile-phase.test.ts
+missile.test.ts
+missile-warheads.test.ts
+needle-salvo-fire-gate.test.ts
+needle.test.ts
+optional-wiring.test.ts
+orders.test.ts
+ordnance.test.ts
+ownership.test.ts
+ownership-warning-escape.test.ts
+path.test.ts
+penetrating-and-vector.test.ts
+phalon.test.ts
+pilot.test.ts
+preview.test.ts
+recovery-and-variable-hull.test.ts
+round-control.test.ts
+rules-in-comments.test.ts
+rules-profile.test.ts
+rules-strip-residue.test.ts
+salvo.test.ts
+savasku.test.ts
+scene-tool-order.test.ts
+ship-actions.test.ts
+ship-damage.test.ts
+ship-data.test.ts
+ship-sheet-armour.test.ts
+ship-sheet-hull.test.ts
+ship-sheet-systems.test.ts
+ship-sheet-weapons.test.ts
+ship-state.test.ts
+spinal-fire-gate.test.ts
+spinal-template.test.ts
+spinal.test.ts
+starfield-scenes.test.ts
+status.test.ts
+systems.test.ts
+targeting.test.ts
+threshold.test.ts
+token-defaults.test.ts
+token-hud-actions.test.ts
+turn-phase.test.ts
+variable-hull.test.ts
+vector.test.ts
+weapon-edit.test.ts
+weapon-icons.test.ts
+weapons.test.ts
+
+turn interrupted
+tokens used
+1,009

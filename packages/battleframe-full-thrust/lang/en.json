@@ -181,6 +181,7 @@
   "battleframe-full-thrust.notify.noShipsImported": "no ships imported",
   "battleframe-full-thrust.notify.noActorCreate": "cannot create actors in this context",
   "battleframe-full-thrust.notify.imported": "imported {n} ship(s)",
+  "battleframe-full-thrust.notify.phaseFireNotOpened": "Ships have moved, but the fire phase could not begin. Fix what the warning says, then use Begin Fire Phase.",
   "battleframe-full-thrust.notify.phaseFire": "Ships have moved: the fire phase begins.",
   "battleframe-full-thrust.notify.phaseNewTurn": "The turn is over: plot the next turn's orders.",
   "battleframe-full-thrust.dialog.needleTitle": "Full Thrust: Needle Beam -- target system",

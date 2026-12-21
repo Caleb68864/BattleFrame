@@ -10,6 +10,7 @@
 
 import { MODULE_ID, SHIP_ACTOR_TYPE } from "../constants";
 import { tr } from "../localize";
+import { escapeHtml } from "./escape-html";
 
 /** Prefix of every dialog string's `lang/en.json` key. */
 const DIALOG = `${MODULE_ID}.dialog`;
@@ -73,13 +74,14 @@ function allUsers(): UserLike[] {
 
 /** Shows the secrecy warning as a dialog, falling back to a notification. */
 function warnSecrecy(actorName: string): void {
+  const safeActorName = escapeHtml(actorName);
   const message = tr(
     `${DIALOG}.secrecyMessage`,
-    `${actorName}: two or more players can now see this ship. Full Thrust plotting is ` +
+    `${safeActorName}: two or more players can now see this ship. Full Thrust plotting is ` +
       `hidden only while each player owns just their own ships -- an opponent who can observe ` +
       `this ship can read its secretly-plotted movement order. Give the opponent no permission ` +
       `on ships they do not command.`,
-    { name: actorName }
+    { name: safeActorName }
   );
 
   const dialog = g().foundry?.applications?.api?.DialogV2;
