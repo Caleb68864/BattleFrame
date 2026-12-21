@@ -212,13 +212,13 @@ function refuseIfRoundInProgress(units: RoundUnit[] = gatherUnitsFromCanvas()): 
   if (!state) {
     return undefined;
   }
-  try {
-    if (!restoreDirtsideRound(units, state).isComplete()) {
-      return { message: localize("controls.round.inProgress"), level: "warn" };
-    }
-  } catch {
-    // A stale saved round (its first side's units are gone) cannot be restored; it is not
-    // in progress, so a fresh round may overwrite it instead of bricking the tool.
+  // A stale saved round (its first side's units are all gone) is not "in progress": a fresh
+  // round may overwrite it instead of making the GM finish a round that cannot be played.
+  if (!units.some((unit) => unit.playerId === state.firstPlayerId)) {
+    return undefined;
+  }
+  if (!restoreDirtsideRound(units, state).isComplete()) {
+    return { message: localize("controls.round.inProgress"), level: "warn" };
   }
   return undefined;
 }
