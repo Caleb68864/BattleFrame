@@ -817,6 +817,12 @@ export async function activateSelectedControl(): Promise<void> {
     explicitTargets.find(
       (u) => u.sideId !== attacker.sideId && !isDestroyed(u.actor.system)
     ) ?? null;
+  // Targets were picked but none is a living enemy: say so instead of spending the
+  // activation on a silent no-attack.
+  if (explicitTargets.length > 0 && !target) {
+    notifyUser(localize("controls.activate.noTarget"), "warn");
+    return;
+  }
 
   const order = roundsApi.restoreActivationOrder({
     units: toActivationUnits(units),

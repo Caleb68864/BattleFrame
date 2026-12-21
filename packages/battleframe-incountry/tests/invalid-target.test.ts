@@ -60,3 +60,48 @@ describe("resolveActivation refuses an invalid target without spending the activ
     expect(order.isActivated?.("a1") ?? false).toBe(false);
   });
 });
+
+describe("Activate Unit glue with only an invalid target picked", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("warns and spends nothing when the only target is a friendly unit", async () => {
+    const { activateSelectedControl } = await import("../src/ui/round-control");
+    const mk = (id: string, disposition: number) => ({
+      id,
+      actor: { id, name: id, type: "battleframe-incountry.unit", system: sys() },
+      document: { id, disposition }
+    });
+    const attacker = mk("a1", 1);
+    const friend = mk("a2", 1);
+    const enemy = mk("b1", -1);
+    const units = [attacker, friend, enemy].map((t) => unit(t.id, t.document.disposition > 0 ? "friendly" : "hostile", t.actor.system));
+    const rounds = createRoundsApi();
+    const faces = [1, 5];
+    let i = 0;
+    const { order } = await beginRound({
+      units,
+      dice: { roll: async () => ({ total: faces[i++] ?? 1 }), rollPool: async (n: number) => Array(n).fill(1) } as never,
+      roundsApi: rounds,
+      rng: () => 0
+    });
+    const flags: Record<string, unknown> = { round: order.serialize() };
+    const setFlag = vi.fn(async () => undefined);
+    const combat = { getFlag: (_s: string, k: string) => flags[k], setFlag, unsetFlag: vi.fn() };
+    const d = dice() as any;
+    const warn = vi.fn();
+    vi.stubGlobal("game", {
+      user: { isGM: true, targets: new Set([friend]) },
+      battleframe: { dice: d, rounds },
+      combat,
+      combats: { active: combat, contents: [combat] }
+    });
+    vi.stubGlobal("canvas", { tokens: { controlled: [attacker], placeables: [attacker, friend, enemy] } });
+    vi.stubGlobal("ui", { notifications: { info: vi.fn(), warn, error: vi.fn() } });
+
+    await activateSelectedControl();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(d.roll).not.toHaveBeenCalled();
+    expect(setFlag).not.toHaveBeenCalled();
+  });
+});
