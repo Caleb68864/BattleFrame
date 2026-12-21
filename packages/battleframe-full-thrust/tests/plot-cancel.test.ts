@@ -89,6 +89,15 @@ describe("cancelling other dialogs does nothing", () => {
     expect(Object.keys(w.sceneFlags)).toEqual([]);
   });
 
+  it("a rejected (closed) missile dialog launches nothing", async () => {
+    const { launchMissileAction } = await import("../src/ui/round-control");
+    const w = shipWorld(async () => {
+      throw new Error("dismissed");
+    });
+    await launchMissileAction();
+    expect(Object.keys(w.sceneFlags)).toEqual([]);
+  });
+
   it("a confirmed missile launch still launches", async () => {
     const { launchMissileAction } = await import("../src/ui/round-control");
     const w = shipWorld(async () => ({ warhead: "normal", system: "fcs" }));

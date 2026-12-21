@@ -351,3 +351,4 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
   Working pattern: open PRs as draft, run the suite locally, then mark ready.
 
 - Full Thrust `ui/round-control.ts`: `tests/fire-order-handlers.test.ts` covers fire-order completion through the real engine order (doneFiringAction, mayShowDoneFiring, holdShipAction); `tests/plot-cancel.test.ts` covers dialog cancel. Still untested: fire/split-fire/salvo/needle/targeting/fighter handlers and newBattle/damageControl/importFleet.
+- CI race fix (2026-12-21, decided by agent): the concurrency group uses `github.ref` only for non-draft PR runs, so a draft run can never cancel the real ready-for-review run.
