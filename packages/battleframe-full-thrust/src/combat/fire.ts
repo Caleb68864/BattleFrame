@@ -167,8 +167,13 @@ async function resolveKgun(
     return { damage: 0, faces: hitFace === undefined ? [] : [hitFace] };
   }
   const [penFace] = await dice.rollPool(1, requireRules().dieSize);
-  const damage = kgunDamageForFace(cls, penFace ?? 0);
-  return { damage, faces: [hitFace, penFace ?? 0], piercingHit: damage };
+  if (penFace === undefined) {
+    // No penetration die came back: score no hit rather than a face-0 hit, which would
+    // read as "rolled at or under class" and double the damage.
+    return { damage: 0, faces: [hitFace] };
+  }
+  const damage = kgunDamageForFace(cls, penFace);
+  return { damage, faces: [hitFace, penFace], piercingHit: damage };
 }
 
 /**

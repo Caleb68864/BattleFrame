@@ -317,8 +317,8 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Full Thrust: end-of-turn cleanup (missile flight, fighter endurance, thrust and recovery flags) is skipped when the fire phase
   completes and Ready is pressed (`advanceFireOrder` unsets the flag; may be intended); `advancePhaseCore` reported
   "fire phase begins" when `beginFirePhaseAction` returned early (FIXED 2026-12-21, now warns); `validateAllocation` ignores aft fire (latent, no caller);
-  cancelled Plot dialog may record an empty plot; net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` loops on
-  `rows: Infinity`; `kgunDamageForFace(cls, penFace ?? 0)` doubles damage when the pool returns no face.
+  cancelled Plot dialog may record an empty plot; net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` looped on
+  `rows: Infinity` (FIXED 2026-12-21: non-finite counts are one row); `kgunDamageForFace(cls, penFace ?? 0)` doubled damage when the pool returned no face (FIXED 2026-12-21, decided by agent: no penetration die means no hit; owner may revisit).
   `round-control.ts` (2564 lines) has no unit coverage of phase transitions.
 - Dirtside II: command loss reads the post-update damage in `updateActor`, so it likely never fires live (needs `preUpdateActor`);
   fire, chit pot and status sync have no non-test caller (unfinished UI); a no-draw chit result reports "damaged" against

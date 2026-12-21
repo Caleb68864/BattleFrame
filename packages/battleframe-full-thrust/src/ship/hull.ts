@@ -55,7 +55,8 @@ export function rowBoundaries(boxes: number, rows: number): number[] {
   // A row count below 1 (a bad import / manual edit) would divide by zero and
   // yield NaN boundaries, permanently disabling threshold checks -- treat it as
   // a single row (the whole track completes at once).
-  const safeRows = rows >= 1 ? Math.floor(rows) : 1;
+  // An infinite row count would never end the loop below, so only finite counts are used.
+  const safeRows = Number.isFinite(rows) && rows >= 1 ? Math.floor(rows) : 1;
   const base = Math.floor(boxes / safeRows);
   const extra = boxes % safeRows;
 
