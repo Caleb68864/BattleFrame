@@ -315,8 +315,8 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
   may differ between display and click; undefined disposition is not treated as Neutral (copied `sideFromDisposition`);
   settings getters throw if read before registration.
 - Full Thrust: end-of-turn cleanup (missile flight, fighter endurance, thrust and recovery flags) is skipped when the fire phase
-  completes and Ready is pressed (`advanceFireOrder` unsets the flag; may be intended); `advancePhaseCore` reports
-  "fire phase begins" when `beginFirePhaseAction` returned early; `validateAllocation` ignores aft fire (latent, no caller);
+  completes and Ready is pressed (`advanceFireOrder` unsets the flag; may be intended); `advancePhaseCore` reported
+  "fire phase begins" when `beginFirePhaseAction` returned early (FIXED 2026-12-21, now warns); `validateAllocation` ignores aft fire (latent, no caller);
   cancelled Plot dialog may record an empty plot; net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` loops on
   `rows: Infinity`; `kgunDamageForFace(cls, penFace ?? 0)` doubles damage when the pool returns no face.
   `round-control.ts` (2564 lines) has no unit coverage of phase transitions.
@@ -338,5 +338,6 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
   Independent review caught two regressions in the Q4 fix (a sheet could fail to open on an unmapped hull grade; an
   explicit hull block was rejected); both fixed and tested. Q10 note: the refusal check now runs before the marker reset.
 - Tests: `tsc --noEmit` clean, 223 files, 1881 tests passed.
-- Still open: the "Open, not queued" list above (needs decisions or a live Foundry v14 world), and phase-transition tests
-  for Full Thrust `ui/round-control.ts`.
+- Still open: the "Open, not queued" list above (needs decisions or a live Foundry v14 world). Full Thrust
+  `ui/round-control.ts` now has phase-transition tests (`tests/phase-transitions.test.ts`: begin fire phase, plot/fire round
+  trip, non-GM refusal); fire-order completion (`advanceFireOrder`) and the per-action handlers are still untested.

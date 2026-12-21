@@ -2044,6 +2044,17 @@ export async function advancePhaseCore(): Promise<{ message: string; level: "inf
     await advanceTurnCore();
   }
   await clearHeldFlags();
+  if (action === "execute-then-fire" && !firePhaseActive()) {
+    // beginFirePhaseAction returned early (one side only, tied initiative, no rounds service):
+    // say so rather than announcing a fire phase that never opened.
+    return {
+      message: tr(
+        `${MODULE_ID}.notify.phaseFireNotOpened`,
+        "Ships have moved, but the fire phase could not begin. Fix what the warning says, then use Begin Fire Phase."
+      ),
+      level: "warn"
+    };
+  }
   // The phase it moved to, for every player: a delegated advance's own toasts reach
   // only the GM it ran on. The results themselves are chat cards, which all see.
   return action === "execute-then-fire"
