@@ -386,6 +386,17 @@ export async function resolveActivation(params: ResolveActivationParams): Promis
     throw new IllegalActivationError(tr("errors.cannotActivate", `${label(attacker)} cannot activate now`, { unit: label(attacker) }));
   }
 
+  // Reject a target that is not a living enemy BEFORE rolling anything, so a bad pick does
+  // not damage a friendly unit or spend the activation on nothing.
+  if (target && (target.sideId === attacker.sideId || target.id === attacker.id || isDestroyed(target.actor.system))) {
+    throw new IllegalActivationError(
+      tr("errors.invalidTarget", `${label(target)} is not a valid target for ${label(attacker)}`, {
+        target: label(target),
+        unit: label(attacker)
+      })
+    );
+  }
+
   let attack: AttackFlowResult | undefined;
   const weapon = attacker.actor.system.weapons?.[params.weaponIndex ?? 0];
 
