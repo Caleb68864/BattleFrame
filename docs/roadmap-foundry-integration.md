@@ -317,7 +317,7 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Full Thrust: end-of-turn cleanup (missile flight, fighter endurance, thrust and recovery flags) is skipped when the fire phase
   completes and Ready is pressed (`advanceFireOrder` unsets the flag; may be intended); `advancePhaseCore` reported
   "fire phase begins" when `beginFirePhaseAction` returned early (FIXED 2026-12-21, now warns); `validateAllocation` ignores aft fire (latent, no caller);
-  cancelled Plot dialog may record an empty plot; net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` looped on
+  a cancelled Plot dialog recorded an empty plot (FIXED 2026-12-21, as were cancelled Needle, Launch Missile and Vector Move dialogs, which fired, launched or moved the ship; cancel now does nothing; the Needle path has no test); net-zero thrust does not set `thrustedThisTurn`; `rowBoundaries` looped on
   `rows: Infinity` (FIXED 2026-12-21: non-finite counts are one row); `kgunDamageForFace(cls, penFace ?? 0)` doubled damage when the pool returned no face (FIXED 2026-12-21, decided by agent: no penetration die means no hit; owner may revisit).
   `round-control.ts` (2564 lines) has no unit coverage of phase transitions.
 - Dirtside II: command loss reads the post-update damage in `updateActor`, so it likely never fires live (needs `preUpdateActor`);
@@ -349,3 +349,6 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Decided by agent (owner may revisit): the `test` workflow no longer runs on draft PRs (`ready_for_review` is a trigger and the job skips
   drafts), and PR runs share a cancelling concurrency group, to stop failure emails from WIP pushes. Pushes to `main` run as before.
   Working pattern: open PRs as draft, run the suite locally, then mark ready.
+
+- Full Thrust `ui/round-control.ts`: `tests/fire-order-handlers.test.ts` covers fire-order completion through the real engine order (doneFiringAction, mayShowDoneFiring, holdShipAction); `tests/plot-cancel.test.ts` covers dialog cancel. Still untested: fire/split-fire/salvo/needle/targeting/fighter handlers and newBattle/damageControl/importFleet.
+- CI race fix (2026-12-21, decided by agent): the concurrency group uses `github.ref` only for non-draft PR runs, so a draft run can never cancel the real ready-for-review run.

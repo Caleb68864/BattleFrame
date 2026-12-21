@@ -806,6 +806,20 @@ export function mayShowDoneFiring(token: any): boolean {
   return order !== undefined && canShipFire(order, shipSideOf(token), token.id);
 }
 
+/**
+ * Runs a DialogV2 prompt and returns its value, or `undefined` when the player cancelled
+ * (DialogV2 resolves null or rejects when the dialog is closed). Callers treat `undefined`
+ * as "do nothing", so cancelling never fires, launches, plots or moves anything.
+ */
+async function promptOrCancel<T>(dialog: { prompt: (config: any) => Promise<unknown> }, config: unknown): Promise<T | undefined> {
+  try {
+    const value = await dialog.prompt(config);
+    return value === null || value === undefined ? undefined : (value as T);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Needle-tool action: snipe one nominated system on the targeted ship. */
 export async function needleAction(): Promise<void> {
   if (!isGM()) {
@@ -838,15 +852,18 @@ export async function needleAction(): Promise<void> {
     const options = ["fcs", "drive", "screen", "pds", "weapon"]
       .map((t) => `<option value="${t}">${tr(`${DIALOG}.system.${t}`, t)}</option>`)
       .join("");
-    const value = (await dialog.prompt({
+    const value = await promptOrCancel<string>(dialog as any, {
       window: { title: tr(`${DIALOG}.needleTitle`, "Full Thrust: Needle Beam -- target system") },
       content: `<p>${tr(`${DIALOG}.needleSystem`, "System to snipe:")}</p><select name="system">${options}</select>`,
       ok: {
         label: tr(`${DIALOG}.needleOk`, "Fire"),
         callback: (_event: unknown, button: any) => button?.form?.elements?.system?.value ?? "fcs"
       }
-    })) as string;
-    systemType = (value as SystemRef["type"]) ?? "fcs";
+    });
+    if (value === undefined) {
+      return; // cancelled: do not fire
+    }
+    systemType = value as SystemRef["type"];
   }
 
   const report = await fireNeedleAtSystem({
@@ -1000,7 +1017,11 @@ export async function launchMissileAction(): Promise<void> {
   const offset = (token?.w ?? 0) / 2 + 2 * scale;
 
   // Pick the warhead (and, for Needle, the system to snipe).
-  const { warhead, systemType } = await pickWarhead();
+  const picked = await pickWarhead();
+  if (!picked) {
+    return;
+  }
+  const { warhead, systemType } = picked;
 
   const missiles = loadMissiles();
   const id = `m${missiles.length}-${course}-${disposition}`;
@@ -1019,7 +1040,7 @@ export async function launchMissileAction(): Promise<void> {
 }
 
 /** Prompts for a missile warhead (and, for Needle, the target system). */
-async function pickWarhead(): Promise<{ warhead: MissileWarhead; systemType?: string }> {
+async function pickWarhead(): Promise<{ warhead: MissileWarhead; systemType?: string } | undefined> {
   const dialog = g().foundry?.applications?.api?.DialogV2;
   if (!dialog?.prompt) {
     return { warhead: "normal" };
@@ -1030,7 +1051,7 @@ async function pickWarhead(): Promise<{ warhead: MissileWarhead; systemType?: st
   const systemOpts = ["fcs", "drive", "screen", "pds", "weapon"]
     .map((t) => `<option value="${t}">${tr(`${DIALOG}.system.${t}`, t)}</option>`)
     .join("");
-  const result = (await dialog.prompt({
+  const result = await promptOrCancel<{ warhead: string; system: string }>(dialog as any, {
     window: { title: tr(`${DIALOG}.warheadTitle`, "Full Thrust: Launch Missile -- warhead") },
     content:
       `<p>${tr(`${DIALOG}.warhead`, "Warhead:")}</p><select name="warhead">${warheadOpts}</select>` +
@@ -1042,9 +1063,12 @@ async function pickWarhead(): Promise<{ warhead: MissileWarhead; systemType?: st
         system: button?.form?.elements?.system?.value ?? "fcs"
       })
     }
-  })) as { warhead: string; system: string } | null;
-  const warhead = (result?.warhead as MissileWarhead) ?? "normal";
-  return warhead === "needle" ? { warhead, systemType: result?.system ?? "fcs" } : { warhead };
+  });
+  if (!result) {
+    return undefined; // cancelled: do not launch
+  }
+  const warhead = (result.warhead as MissileWarhead) ?? "normal";
+  return warhead === "needle" ? { warhead, systemType: result.system ?? "fcs" } : { warhead };
 }
 
 /** A synthetic token-like object so the engine measure/facing can read a missile. */
@@ -1446,11 +1470,15 @@ export async function vectorMoveAction(): Promise<void> {
   let orderText = "";
   const dialog = g().foundry?.applications?.api?.DialogV2;
   if (dialog?.prompt) {
-    orderText = ((await dialog.prompt({
+    const vectorOrder = await promptOrCancel<string>(dialog as any, {
       window: { title: tr(`${DIALOG}.vectorTitle`, "Full Thrust: Vector Move (MD = burn, TP/TS = turn, PP/PS/PR = thrusters)") },
       content: `<p>${tr(`${DIALOG}.vectorOrder`, "Vector order (e.g. <code>MD6,TP2</code>):")}</p><input type="text" name="order" value="" autofocus />`,
       ok: { label: tr(`${DIALOG}.vectorOk`, "Move"), callback: (_e: unknown, button: any) => button?.form?.elements?.order?.value ?? "" }
-    })) as string) ?? "";
+    });
+    if (vectorOrder === undefined) {
+      return; // cancelled: the ship does not move
+    }
+    orderText = vectorOrder;
   }
 
   const manoeuvres = parseVectorOrder(orderText);
@@ -1563,7 +1591,7 @@ export async function plotAction(): Promise<void> {
   let orderText = "";
   if (dialog?.prompt) {
     redraw(""); // show the "no change" start state
-    const value = (await dialog.prompt({
+    const value = await promptOrCancel<string>(dialog as any, {
       window: { title: tr(`${DIALOG}.plotTitle`, "Full Thrust: Plot Movement (hidden until execute)") },
       content:
         `<div class="ft-plot-builder">` +
@@ -1621,8 +1649,13 @@ export async function plotAction(): Promise<void> {
         label: tr(`${DIALOG}.plotOk`, "Plot"),
         callback: (_event: unknown, button: any) => button?.form?.elements?.order?.value ?? ""
       }
-    })) as string;
-    orderText = value ?? "";
+    });
+    if (value === undefined) {
+      // Cancelled: plot nothing (an empty order would record a "no change" plot).
+      clearMovementPreview();
+      return;
+    }
+    orderText = value;
   }
 
   clearMovementPreview();
