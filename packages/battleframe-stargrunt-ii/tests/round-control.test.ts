@@ -181,6 +181,30 @@ describe("resolveFireAction", () => {
     expect(postCard).not.toHaveBeenCalled();
   });
 
+  it("refuses a fully wiped target: no roll, no card, no state write", async () => {
+    const target = targetActor();
+    for (const f of target.system.figures ?? []) f.status = "dead";
+    const postCard = vi.fn(async () => undefined);
+    const applyState = vi.fn(async () => undefined);
+    const dice = scriptedDice([10, 9, 2, 2, 5, 1]);
+    const spy = vi.spyOn(dice, "roll");
+    const result = await resolveFireAction({
+      attacker: attackerActor(),
+      target,
+      distanceInches: 2,
+      coverShift: 0,
+      losClear: true,
+      dice,
+      rng: () => 0,
+      applyState,
+      postCard
+    });
+    expect(result.reason).toBe("no-target");
+    expect(spy).not.toHaveBeenCalled();
+    expect(postCard).not.toHaveBeenCalled();
+    expect(applyState).not.toHaveBeenCalled();
+  });
+
   it("reports out of range when the target is beyond five bands", async () => {
     const attacker = attackerActor();
     attacker.system.quality = "d4"; // 4in bands
