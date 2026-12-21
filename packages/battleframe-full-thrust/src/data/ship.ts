@@ -127,7 +127,17 @@ export function createShipDataClass(
 
       // Points value derived from the ship's systems (FT2 Mass/Points estimate).
       // A world with no profile has no points to derive; the sheet must still open.
-      self.pointsValue = isRulesComplete() ? shipPointsFromSystem(self) : 0;
+      // A hull grade the profile has no percentage for makes the estimate throw; the
+      // sheet must still open, so that ship shows no points value.
+      let pointsValue = 0;
+      if (isRulesComplete()) {
+        try {
+          pointsValue = shipPointsFromSystem(self);
+        } catch {
+          pointsValue = 0;
+        }
+      }
+      self.pointsValue = pointsValue;
     }
 
     /**

@@ -30,4 +30,11 @@ describe("missing variable hull grade percentages", () => {
     withRules({ ...BLANK_PROFILE, ...SCENARIO_RULES, variableHullGradePercent: { average: 30 } });
     expect(hullBoxesForGrade(60, "average")).toBe(18);
   });
+
+  it("still imports a ship with an explicit hull and an unmapped grade", () => {
+    withRules({ ...BLANK_PROFILE, ...SCENARIO_RULES, variableHullGradePercent: { average: 30 } });
+    const result = parseFleet({ ships: [{ name: "Explicit", mass: 60, hullGrade: "super", hull: { boxes: 20, rows: 4 } }] });
+    expect(result.ships).toHaveLength(1);
+    expect(result.ships[0].system.hull.boxes).toBe(20);
+  });
 });

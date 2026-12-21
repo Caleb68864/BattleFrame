@@ -47,6 +47,6 @@ export function resolveInitiative(choices: readonly CommandChoice[]): Initiative
  * omitted when no bonus is in play.
  */
 export function controlPointsFor(choice: CommandChoice, wonInitiative?: boolean): number {
-  const bonus = !wonInitiative && choice.bonusOnLosingInitiative ? choice.bonusOnLosingInitiative : 0;
+  const bonus = wonInitiative === false && choice.bonusOnLosingInitiative ? choice.bonusOnLosingInitiative : 0;
   return choice.control + bonus;
 }
