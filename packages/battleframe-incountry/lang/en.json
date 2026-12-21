@@ -109,6 +109,7 @@
       "notYourTurn": "it is not {side}'s turn to activate (expected {expected})",
       "noOne": "no one",
       "cannotActivate": "{unit} cannot activate now",
+      "invalidTarget": "{target} is not a valid target for {unit}",
       "initiativeUnresolved": "initiative stayed tied after {rerolls} re-rolls",
       "dieSizeNotSet": "no die size set. This module ships no rules numbers: open the module settings and enter the die your rulebook uses."
     }

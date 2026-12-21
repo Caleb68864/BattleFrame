@@ -386,6 +386,17 @@ export async function resolveActivation(params: ResolveActivationParams): Promis
     throw new IllegalActivationError(tr("errors.cannotActivate", `${label(attacker)} cannot activate now`, { unit: label(attacker) }));
   }
 
+  // Reject a target that is not a living enemy BEFORE rolling anything, so a bad pick does
+  // not damage a friendly unit or spend the activation on nothing.
+  if (target && (target.sideId === attacker.sideId || target.id === attacker.id || isDestroyed(target.actor.system))) {
+    throw new IllegalActivationError(
+      tr("errors.invalidTarget", `${label(target)} is not a valid target for ${label(attacker)}`, {
+        target: label(target),
+        unit: label(attacker)
+      })
+    );
+  }
+
   let attack: AttackFlowResult | undefined;
   const weapon = attacker.actor.system.weapons?.[params.weaponIndex ?? 0];
 
@@ -806,6 +817,12 @@ export async function activateSelectedControl(): Promise<void> {
     explicitTargets.find(
       (u) => u.sideId !== attacker.sideId && !isDestroyed(u.actor.system)
     ) ?? null;
+  // Targets were picked but none is a living enemy: say so instead of spending the
+  // activation on a silent no-attack.
+  if (explicitTargets.length > 0 && !target) {
+    notifyUser(localize("controls.activate.noTarget"), "warn");
+    return;
+  }
 
   const order = roundsApi.restoreActivationOrder({
     units: toActivationUnits(units),

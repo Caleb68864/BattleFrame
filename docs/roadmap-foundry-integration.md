@@ -328,7 +328,7 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - GREATHELM: the session wedges if the courage phase throws on the last die; resumed rounds lose earlier spend order;
   a clash that fails after damage can double-apply on retry; `isProfileComplete` requires a bonus above 0.
 - Simple Skirmish: Run Round has no battle-over guard and wiped sides roll initiative (InCountry has the guard). FIXED 2026-12-21 (`advanceRoundCore` guard, `beginRound` skips wiped sides; tests in `tests/round-control.test.ts`).
-- InCountry: activating with an invalid target spends the activation silently; `resolveActivation` does not check its target;
+- InCountry: activating with an invalid target spends the activation silently; `resolveActivation` does not check its target (FIXED 2026-12-21: friendly, self or wiped targets are refused before any roll);
   `armorRating` shows a dash for a modifier of 0.
 
 ## Resume point (updated 2026-12-21; supersedes the 2026-12-14 note)
