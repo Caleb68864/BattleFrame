@@ -176,9 +176,15 @@ export function restoreDirtsideRound(
   allUnits: readonly DirtsideUnit[],
   state: DirtsideRoundState
 ): DirtsideRound {
-  return createDirtsideRound(allUnits, state.firstPlayerId, {
+  // The saved first side may have lost every unit (tokens deleted). Creating a round with an
+  // unknown first side is a caller bug and throws, but a restore must not brick the round:
+  // fall back to the first remaining side and restart the turn pointer from it.
+  const present = allUnits.map((unit) => unit.playerId);
+  const fellBack = present.length > 0 && !present.includes(state.firstPlayerId);
+  const pointer = state.turnPointer;
+  return createDirtsideRound(allUnits, fellBack ? present[0] : state.firstPlayerId, {
     activatedIds: state.activatedIds,
-    turnPointer: state.turnPointer,
+    turnPointer: !fellBack && Number.isInteger(pointer) && pointer >= 0 ? pointer : 0,
   });
 }
 

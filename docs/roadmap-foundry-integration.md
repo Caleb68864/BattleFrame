@@ -338,7 +338,7 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
   Independent review caught two regressions in the Q4 fix (a sheet could fail to open on an unmapped hull grade; an
   explicit hull block was rejected); both fixed and tested. Q10 note: the refusal check now runs before the marker reset.
 - Second review pass fixed: restore after a first-side fallback restarts pointers (3+ sides); Dirtside advance no longer throws on a stale saved round.
-- New finding: Dirtside `orderedPlayers` (`round/session.ts`) still throws on a saved first side with no units; `refuseIfRoundInProgress` now catches it and starts a fresh round, other callers of `restoreDirtsideRound` do not.
+- Dirtside `restoreDirtsideRound` now falls back to the first remaining side when the saved first side has no units (FIXED 2026-12-21 at the source; creation still throws). `refuseIfRoundInProgress` keeps its catch as a belt.
 - Tests: `tsc --noEmit` clean, 224 files, 1891 tests passed.
 - Still open: the "Open, not queued" list above (needs decisions or a live Foundry v14 world). Full Thrust
   `ui/round-control.ts` now has phase-transition tests (`tests/phase-transitions.test.ts`: begin fire phase, plot/fire round

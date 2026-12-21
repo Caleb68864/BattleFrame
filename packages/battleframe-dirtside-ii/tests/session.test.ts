@@ -101,3 +101,25 @@ describe("pass rule — legal only when you have fewer un-activated units", () =
     expect(restored.isComplete()).toBe(true);
   });
 });
+
+describe("restoreDirtsideRound when the saved first side has no units left", () => {
+  const both = units(["a1", "A"], ["b1", "B"], ["b2", "B"]);
+
+  it("falls back to the first remaining side instead of throwing", () => {
+    const state = createDirtsideRound(both, "A").serialize();
+    const restored = restoreDirtsideRound(units(["b1", "B"], ["b2", "B"]), state);
+    expect(restored.activePlayerId()).toBe("B");
+  });
+
+  it("still throws when creating a round with an unknown first side", () => {
+    expect(() => createDirtsideRound(both, "Z")).toThrow(IllegalActivationError);
+  });
+
+  it("restarts the turn pointer after a fallback (3 sides)", () => {
+    const three = units(["a1", "A"], ["b1", "B"], ["c1", "C"]);
+    const round = createDirtsideRound(three, "A");
+    round.activate("a1");
+    const restored = restoreDirtsideRound(units(["b1", "B"], ["c1", "C"]), round.serialize());
+    expect(restored.activePlayerId()).toBe("B");
+  });
+});
