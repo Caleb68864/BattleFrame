@@ -218,7 +218,9 @@ export interface BeginRoundResult {
 /** Rolls initiative and builds a round whose destroyed units drop out live. */
 export async function beginRound(params: BeginRoundParams): Promise<BeginRoundResult> {
   const { units, dice } = params;
-  const playerIds = distinct(units.map((unit) => unit.playerId));
+  // A side with no models left is out of the battle: it does not roll initiative.
+  const living = distinct(units.filter((unit) => !isUnitDestroyed(unit.actor)).map((unit) => unit.playerId));
+  const playerIds = living.length > 0 ? living : distinct(units.map((unit) => unit.playerId));
 
   const { firstPlayerId, rerolls } = await rollInitiative(playerIds, dice, params.maxRerolls);
 
@@ -702,6 +704,10 @@ export async function advanceRoundCore(): Promise<AdvanceOutcome> {
   const units = gatherUnitsFromCanvas();
   if (units.length === 0) {
     return { message: localize("controls.round.noUnits"), level: "warn" };
+  }
+  // Once one side (or neither) has models left there is nothing to play.
+  if (checkVictory(units.map((unit) => ({ playerId: unit.playerId, isDestroyed: isUnitDestroyed(unit.actor) }))).result !== "continue") {
+    return { message: localize("controls.round.battleOver"), level: "warn" };
   }
 
   try {
