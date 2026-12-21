@@ -472,3 +472,29 @@ describe("addSceneControl -- both payload shapes, ready + run + activate tools",
     expect(ready?.active).toBe(true);
   });
 });
+
+describe("a finished battle", () => {
+  it("Run Round refuses when one side has no models left", async () => {
+    const blue = fakeToken("a1", "Blue", 1, {}, 0);
+    const red = fakeToken("b1", "Red", -1, { models: 0 }, 300);
+    const { notes, combat } = stubFoundry({ placeables: [blue, red], dice: scriptedDice([6, 1]) });
+    const outcome = await advanceRoundCore();
+    expect(outcome.level).toBe("warn");
+    expect(outcome.message).toContain("battleOver");
+    expect(combat.getFlag("battleframe", "round")).toBeUndefined();
+    expect(notes).toEqual([]);
+  });
+
+  it("a side with no models does not roll initiative in a new round", async () => {
+    const rolls: unknown[] = [];
+    const dice: DiceApiLike = { async roll(...args) { rolls.push(args); return { total: 4 }; } };
+    const a1 = fakeToken("a1", "Blue", 1, {}, 0).actor;
+    const units = [
+      { id: "a1", playerId: "friendly", token: { id: "a1" }, actor: a1 },
+      { id: "b1", playerId: "hostile", token: { id: "b1" }, actor: { system: { models: 0, move: 6 }, async update() {} } }
+    ] as never[];
+    const { firstPlayerId } = await beginRound({ units, dice });
+    expect(rolls).toHaveLength(1);
+    expect(firstPlayerId).toBe("friendly");
+  });
+});
