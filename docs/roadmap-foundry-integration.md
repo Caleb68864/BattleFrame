@@ -343,3 +343,9 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - Still open: the "Open, not queued" list above (needs decisions or a live Foundry v14 world). Full Thrust
   `ui/round-control.ts` now has phase-transition tests (`tests/phase-transitions.test.ts`: begin fire phase, plot/fire round
   trip, non-GM refusal); fire-order completion (`advanceFireOrder`) and the per-action handlers are still untested.
+
+## CI policy, 2026-12-21
+
+- Decided by agent (owner may revisit): the `test` workflow no longer runs on draft PRs (`ready_for_review` is a trigger and the job skips
+  drafts), and PR runs share a cancelling concurrency group, to stop failure emails from WIP pushes. Pushes to `main` run as before.
+  Working pattern: open PRs as draft, run the suite locally, then mark ready.
