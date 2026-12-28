@@ -11,6 +11,7 @@ import {
   newBattleAction,
   splitFireAction
 } from "../src/ui/round-control";
+import { fighterMaxMove } from "../src/movement/fighter-move";
 import { withRules } from "./helpers/world";
 
 /** Split fire, spinal weapons, fighter move, new battle, damage control, fleet import. Mocked Foundry only. */
@@ -173,8 +174,10 @@ describe("fighterMoveAction", () => {
     await fighterMoveAction();
     expect(group.document.update).toHaveBeenCalledTimes(1);
     const moved = (group.document.update.mock.calls as any[])[0][0] as { x: number; y: number };
-    expect(moved.x).toBeGreaterThan(0);
-    expect(moved.x).toBeLessThan(far.center.x); // stopped short
+    // The group's centre started at x=25px (0.5 mu at 50px per mu); it moved at most its allowance.
+    const movedMu = moved.x / 50; // new centre = moved.x + half width, so the displacement is moved.x
+    expect(movedMu).toBeGreaterThan(0);
+    expect(movedMu).toBeLessThanOrEqual(fighterMaxMove("standard") + 1e-6);
     expect(w.notifications.info).toHaveBeenCalled();
   });
 
@@ -216,7 +219,7 @@ describe("spinal weapons", () => {
     w.queue.push([3, 4, 2, 1, 1, 1]);
     await fireNovaCannonAction();
     expect(w.rollPool.mock.calls[0][0]).toBe(6); // turn-1 dice
-    expect(payload(b.actor.update)).toContain('"system.hull.damage":15'.replace("15", "12")); // 3+4+2+1+1+1
+    expect(payload(b.actor.update)).toContain('"system.hull.damage":12'); // 3+4+2+1+1+1
     expect(w.create).toHaveBeenCalledTimes(1);
   });
 

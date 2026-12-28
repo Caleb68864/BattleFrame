@@ -2136,7 +2136,9 @@ export async function newBattleAction(): Promise<void> {
     });
     // A new battle also drops the per-battle flags (a charged Wave Gun, a held or thrusting ship).
     for (const flag of [PLOTTED_ORDER_FLAG, WAVE_GUN_CHARGE_FLAG, HELD_FLAG, THRUSTED_THIS_TURN_FLAG, RECOVERED_THIS_TURN_FLAG]) {
-      await actor.unsetFlag?.(MODULE_ID, flag);
+      if (actor.getFlag?.(MODULE_ID, flag) !== undefined) {
+        await actor.unsetFlag?.(MODULE_ID, flag);
+      }
     }
     await actor.toggleStatusEffect?.(defeatedId, { active: false });
     await syncShipStatuses({
