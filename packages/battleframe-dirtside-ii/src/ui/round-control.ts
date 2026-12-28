@@ -172,6 +172,10 @@ export async function advanceTurnCore(): Promise<AdvanceOutcome> {
   if (refusal) {
     return refusal;
   }
+  // With no unit tokens on the scene no round can open: leave the markers alone.
+  if (gatherUnitsFromCanvas().length === 0) {
+    return advanceRoundCore();
+  }
   // Clear every unit's per-turn markers.
   const actors = (glob().game?.actors?.contents ?? glob().game?.actors ?? []) as any[];
   for (const actor of actors) {

@@ -4577,3 +4577,8 @@ Related: `vault/foundry-systems/token-tinting-is-mesh-tint-and-it-survives-refre
   Test-only; no behaviour change. The Needle cancel test fails if the cancel guard is removed.
 - Untracked `project/specs/logs/` and `runner.json` (already in `.gitignore`; they were committed by mistake).
   Commit: this commit.
+
+## 2026-12-28 — Round two: handler tests and bug fixes
+- Tests for split fire, fighter move, spinal weapons, New Battle, Damage Control and Import Fleet; each guarded behaviour was removed in turn and a test failed.
+- Fixes, each with a failing-first test: closed import dialog no longer throws; New Battle clears Wave Gun charge and per-turn flags; Dirtside II turn-end keeps markers when no unit token exists; Stargrunt II restore falls back when its first side is gone and the turn reset survives a rejected update; Skirmish and InCountry complete an activation when only the chat card fails.
+- Rules-dependent items (needle repeat fire, K-gun, chit, tie-break) untouched. Commit: this commit.

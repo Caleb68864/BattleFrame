@@ -562,7 +562,11 @@ export async function advanceTurnCore(): Promise<AdvanceOutcome> {
     const firstSide = await chooseFirstActivator(units, dice);
     const next = beginNextTurn(state, firstSide);
     for (const u of units) {
-      await u.actor.update?.({ "system.activated": false });
+      try {
+        await u.actor.update?.({ "system.activated": false });
+      } catch {
+        /* one unit that cannot be updated must not leave the table stuck on the old turn */
+      }
     }
     await combat.setFlag(FLAG_SCOPE, ROUND_FLAG, next);
     return { message: format("controls.round.nextTurn", { side: firstSide, turn: next.turn }), level: "info" };

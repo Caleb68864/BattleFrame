@@ -227,6 +227,26 @@ describe("beginRound + resolveActivation — a played round to victory", () => {
     expect((posted[0].lines ?? []).join("").toLowerCase()).toContain("wiped");
   });
 
+  it("a chat card that fails to post does not abort the activation (a retry would attack twice)", async () => {
+    const a1 = unit("a1", "A", system({ modelsRemaining: 2 }));
+    const b1 = unit("b1", "B", system({ modelsRemaining: 1 }));
+    const units = [a1, b1];
+    const dice = fakeDice([2, 8, 3, 4, 1]); // A first; a1 wipes b1's last model
+    const { order } = await beginRound({ units, dice, roundsApi, rng: () => 0 });
+    const result = await resolveActivation({
+      order,
+      attacker: a1,
+      target: b1,
+      dice,
+      units,
+      postCard: async () => {
+        throw new Error("chat create failed");
+      }
+    });
+    expect(result.attack).toBeDefined();
+    expect(order.isActivated("a1")).toBe(true);
+  });
+
   it("posts a round-over card when the round ends, not only a GM-side toast", async () => {
     const a1 = unit("a1", "A", system());
     const b1 = unit("b1", "B", system());
