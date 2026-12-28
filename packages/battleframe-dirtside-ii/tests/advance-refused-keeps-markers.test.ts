@@ -66,3 +66,13 @@ describe("advanceTurnCore with a stale saved round", () => {
     expect(combat.setFlag).toHaveBeenCalled();
   });
 });
+
+describe("advanceTurnCore with no unit tokens on the scene", () => {
+  it("clears no unit's markers (nothing can advance)", async () => {
+    const { update } = setup(["u1", "u2"]);
+    (globalThis as any).canvas = { tokens: { placeables: [] } };
+    const outcome = await advanceTurnCore();
+    expect(outcome.level).toBe("warn");
+    expect(update).not.toHaveBeenCalled();
+  });
+});

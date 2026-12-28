@@ -355,3 +355,13 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 
 - 2026-12-28 review of the 12-21 merges: every source fix was reverted one file at a time and each revert fails at least one test (no test passes without its fix). The tracked Luna run logs under `project/specs/logs/` are untracked (they were already in `.gitignore`).
 - Open question for the owner (2026-12-28, found by review): `needleAction` does not mark the needle mount as used and does not advance the fire order, so one activation can fire the needle any number of times (salvo avoids this with `spent`). Whether a needle may fire once per turn is a rules question; not changed.
+
+## 2026-12-28 round two (handlers and bug-hunt)
+- Full Thrust handler tests added in `tests/battle-handlers.test.ts`: split fire, fighter move, Nova Cannon, Charge/Fire Wave Gun, New Battle, Damage Control, Import Fleet. Each guarded behaviour was removed in turn and a test fails (27 mutations).
+- FIXED: `importFleetAction` threw when the import dialog was closed (it did not use `promptOrCancel`).
+- FIXED: New Battle left a charged Wave Gun and the held / thrusted / recovered flags set from the last battle.
+- FIXED: Dirtside II `advanceTurnCore` cleared every unit's markers even when no unit token was on the scene (no round could open).
+- FIXED: Stargrunt II `restoreStargruntRound` threw when the saved first side had no units left (the round tools were stuck); it now falls back to the first remaining side like Dirtside II and the engine. Its next-turn reset no longer stops at the first unit whose update is rejected (the turn flag now still advances).
+- FIXED: Simple Skirmish and InCountry `resolveActivation`: a chat card that failed to post aborted the activation after damage was saved, so a retry attacked twice. A card failure is now logged and the activation completes.
+- Not fixed (low value or needs a design choice): Stargrunt II and Dirtside II mark the unit actor activated before the round flag is saved, and Dirtside II skips the write silently when `game.actors.get(unitId)` finds nothing (a rejected flag write leaves the actor marked); reordering needs a design decision.
+- Decided by agent (owner may revisit): the Nova Cannon and Wave Gun tools do not check that the ship has such a weapon (the ship data model has no field for it yet); left as is.

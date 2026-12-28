@@ -2134,7 +2134,10 @@ export async function newBattleAction(): Promise<void> {
       "system.pdsLost": 0,
       "system.weapons": weapons
     });
-    await actor.unsetFlag?.(MODULE_ID, PLOTTED_ORDER_FLAG);
+    // A new battle also drops the per-battle flags (a charged Wave Gun, a held or thrusting ship).
+    for (const flag of [PLOTTED_ORDER_FLAG, WAVE_GUN_CHARGE_FLAG, HELD_FLAG, THRUSTED_THIS_TURN_FLAG, RECOVERED_THIS_TURN_FLAG]) {
+      await actor.unsetFlag?.(MODULE_ID, flag);
+    }
     await actor.toggleStatusEffect?.(defeatedId, { active: false });
     await syncShipStatuses({
       token,
@@ -2199,7 +2202,7 @@ export async function importFleetAction(): Promise<void> {
   const dialog = g().foundry?.applications?.api?.DialogV2;
   let json = "";
   if (dialog?.prompt) {
-    json = ((await dialog.prompt({
+    json = (await promptOrCancel<string>(dialog as any, {
       window: { title: tr(`${DIALOG}.importTitle`, "Full Thrust: Import Fleet") },
       content:
         `<p>${tr(`${DIALOG}.importPaste`, "Paste your fleet JSON (an object with a <code>ships</code> array):")}</p>` +
@@ -2208,7 +2211,7 @@ export async function importFleetAction(): Promise<void> {
         label: tr(`${DIALOG}.importOk`, "Import"),
         callback: (_event: unknown, button: any) => button?.form?.elements?.fleet?.value ?? ""
       }
-    })) as string) ?? "";
+    })) ?? "";
   }
   if (!json.trim()) {
     return;

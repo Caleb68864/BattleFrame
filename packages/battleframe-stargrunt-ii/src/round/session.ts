@@ -274,9 +274,14 @@ export function restoreStargruntRound(
   allUnits: readonly StargruntUnit[],
   state: StargruntRoundState
 ): StargruntRound {
-  return createStargruntRound(allUnits, state.firstSideId, {
+  // The saved first side may have lost every unit (tokens deleted). Creating a round with an
+  // unknown first side is a caller bug and throws, but a restore must not brick the round:
+  // fall back to the first remaining side and restart the turn pointer from it.
+  const present = allUnits.map((unit) => unit.sideId);
+  const fellBack = present.length > 0 && !present.includes(state.firstSideId);
+  return createStargruntRound(allUnits, fellBack ? present[0] : state.firstSideId, {
     activatedIds: state.activatedIds,
-    turnPointer: state.turnPointer,
+    turnPointer: fellBack ? 0 : state.turnPointer,
     turn: state.turn,
     consecutivePasses: state.consecutivePasses
   });

@@ -369,7 +369,16 @@ export interface ActivationResult {
 export async function resolveActivation(params: ResolveActivationParams): Promise<ActivationResult> {
   const { order, attacker, target, dice, units } = params;
   const notify = params.notify ?? (() => undefined);
-  const postCard = params.postCard ?? (() => undefined);
+  // A card is only the persistent record: a failed chat write must not abort the activation after
+  // the attack's casualties were saved, or the retry would attack (and damage) the target again.
+  const rawPostCard = params.postCard ?? (() => undefined);
+  const postCard: typeof rawPostCard = async (spec) => {
+    try {
+      await rawPostCard(spec);
+    } catch (error) {
+      console.warn(`${MODULE_ID} | chat card failed`, error);
+    }
+  };
 
   if (order.activeSideId() !== attacker.sideId) {
     const expected = order.activeSideId() ?? tr("errors.noOne", "no one");

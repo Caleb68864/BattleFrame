@@ -163,3 +163,27 @@ describe("resolveActivation posts persistent chat cards through the postCard sea
     ).resolves.toBeDefined();
   });
 });
+
+describe("a chat card that fails to post does not abort the activation", () => {
+  it("still activates the unit, so a retry cannot attack twice", async () => {
+    const a1 = unit("a1", "a", { attackMelee: 4 });
+    const b1 = unit("b1", "b", { save: 5 });
+    const units = [a1, b1];
+    const { round } = await beginRound({ units, dice: scriptedDice([6, 2]) }); // a first
+
+    const result = await resolveActivation({
+      round,
+      attacker: a1,
+      target: b1,
+      type: "melee",
+      dice: scriptedDice([4, 4, 2, 3, 6]),
+      units,
+      postCard: async () => {
+        throw new Error("chat create failed");
+      }
+    });
+
+    expect(result.attack).toBeDefined();
+    expect(round.unactivated("a")).not.toContain("a1");
+  });
+});
