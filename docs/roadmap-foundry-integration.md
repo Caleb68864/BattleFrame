@@ -354,3 +354,4 @@ the Luna spec queue for this run; the rest are open. None of these touches rules
 - CI race fix (2026-12-21, decided by agent): the concurrency group uses `github.ref` only for non-draft PR runs, so a draft run can never cancel the real ready-for-review run.
 
 - 2026-12-28 review of the 12-21 merges: every source fix was reverted one file at a time and each revert fails at least one test (no test passes without its fix). The tracked Luna run logs under `project/specs/logs/` are untracked (they were already in `.gitignore`).
+- Open question for the owner (2026-12-28, found by review): `needleAction` does not mark the needle mount as used and does not advance the fire order, so one activation can fire the needle any number of times (salvo avoids this with `spent`). Whether a needle may fire once per turn is a rules question; not changed.

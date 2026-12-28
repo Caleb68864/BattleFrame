@@ -106,10 +106,21 @@ describe("needleAction", () => {
   });
 
   it("a confirmed system fires, hits on a 6 and posts a card", async () => {
-    const { b, w } = await setup(async () => "fcs");
+    const { a, b, w } = await setup(async () => "drive");
     await needleAction();
     expect(w.rollPool).toHaveBeenCalled();
-    expect(b.actor.update).toHaveBeenCalled();
+    const updates = JSON.stringify((b.actor.update.mock.calls as any[]).map((c) => c[0]));
+    expect(updates).toContain("\"system.driveHits\":1"); // the dialog choice, not the "fcs" default
+    expect(updates).toContain("\"system.fcsLost\":0"); // fcs untouched
+    expect(w.create).toHaveBeenCalledTimes(1);
+    expect(w.flags.firePhase.activatedIds).toEqual([]); // needle does not advance the order
+    void a;
+  });
+
+  it("a 5 misses and changes nothing", async () => {
+    const { b, w } = await setup(async () => "fcs", [[5]]);
+    await needleAction();
+    expect(b.actor.update).not.toHaveBeenCalled();
     expect(w.create).toHaveBeenCalledTimes(1);
   });
 
@@ -151,7 +162,9 @@ describe("salvoAction", () => {
     w.rollPool.mockImplementation(async (count: number) => Array(count).fill(4));
     await salvoAction();
     expect(w.create).toHaveBeenCalledTimes(1);
-    expect(a.actor.update).toHaveBeenCalled(); // launcher marked spent
+    const payload = JSON.stringify((a.actor.update.mock.calls as any[]).map((c) => c[0]));
+    expect(payload).toContain("spent"); // launcher marked spent
+    expect(w.flags.firePhase.activatedIds).toEqual([]); // salvo does not advance the order
   });
 
   it("reports out-of-arc without spending the launcher", async () => {
@@ -208,7 +221,7 @@ describe("fireAction", () => {
     await openFirePhase(w, a, b);
     w.create.mockClear();
     await fireAction();
-    expect(w.create).toHaveBeenCalled();
+    expect(w.create).toHaveBeenCalledTimes(2); // the fire report and the order announcement
     expect(w.flags.firePhase.activatedIds).toEqual(["a1"]);
   });
 });

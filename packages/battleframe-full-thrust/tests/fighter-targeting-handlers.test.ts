@@ -112,7 +112,7 @@ describe("launchFightersAction", () => {
     const created = { getTokenDocument: vi.fn(async () => ({ toObject: () => ({ name: "wing" }) })) };
     world({ controlled: [carrier], created });
     await launchFightersAction();
-    expect(created.getTokenDocument).toHaveBeenCalled();
+    expect(created.getTokenDocument).toHaveBeenCalledWith(expect.objectContaining({ actorLink: true, disposition: 1 }));
     expect(carrier.document.parent.createEmbeddedDocuments).toHaveBeenCalledWith("Token", [{ name: "wing" }]);
     expect(carrier.flags.launchedGroups).toBe(1);
   });
@@ -126,6 +126,7 @@ describe("recoverFightersAction", () => {
     const w = world({ placeables: [carrier, group], controlled: [carrier], distance: 1 });
     await recoverFightersAction();
     expect(group.del).toHaveBeenCalled();
+    expect(group.actor.delete).toHaveBeenCalled();
     expect(carrier.flags.launchedGroups).toBe(0);
     expect(carrier.flags.recoveredThisTurn).toBe(1);
     expect(w.notifications.info).toHaveBeenCalled();
