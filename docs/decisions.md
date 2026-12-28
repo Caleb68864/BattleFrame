@@ -4568,3 +4568,12 @@ Related: `vault/foundry-systems/token-tinting-is-mesh-tint-and-it-survives-refre
   feature. The earlier roadmap line that called this a defect was a misreading and is corrected.
 - No code change; the GM-only rule is already pinned by `tests/pool-panel.test.ts`.
   Commit: this commit.
+
+## 2026-12-28 — Handler tests for fire, needle, salvo, targeting and fighters; untrack Luna logs
+- Reviewed the 2026-12-21 merges (#13-#21): each source fix was reverted file by file and every
+  revert fails at least one test, so none of those tests passes without its fix. No defect found.
+- Added `tests/fire-handlers.test.ts` (fire/needle/salvo gates, cancel, card, order advance) and
+  `tests/fighter-targeting-handlers.test.ts` (targeting preview, fighter launch and recover).
+  Test-only; no behaviour change. The Needle cancel test fails if the cancel guard is removed.
+- Untracked `project/specs/logs/` and `runner.json` (already in `.gitignore`; they were committed by mistake).
+  Commit: this commit.
